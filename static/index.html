@@ -49,7 +49,34 @@
   <span data-icon="sync" class="syncIcon"></span>
   <div><small>File terakhir dari Pintasan</small><strong id="backupLast">Memeriksa…</strong><small id="backupTime"></small></div>
 </div>
-<div class="backupRow"><h2>Hubungkan iPhone</h2><span id="deviceStatus"></span></div>
+<div class="backupRow"><h2>Hubungkan iPhone</h2><span id="deviceStatus" role="status"></span></div>
+<div class="setupSteps">
+  <div id="installStep">
+    <b>1</b><div><strong>Pasang Pintasan</strong>
+    <p id="installHint">Buka file dari Unduhan Safari, lalu pilih Tambah Pintasan. Pertahankan nama Backup MyCloud.</p>
+    <a id="installShortcut" class="primary" data-icon="download" href="/Backup%20MyCloud.shortcut" download="Backup MyCloud.shortcut" hidden>Pasang Pintasan</a>
+    <button id="instantBackup" data-icon="upload" hidden>Pilih foto untuk backup sekarang</button></div>
+  </div>
+  <div>
+    <b>2</b><div><strong>Sambungkan sekali</strong>
+    <p>Setelah terpasang, tekan tombol ini di Safari dan izinkan Pintasan menyimpan akses unggah. Kode sekali pakai dikirim otomatis dan berlaku 5 menit.</p>
+    <button id="connectPhone" class="primary" data-icon="sync" disabled>Hubungkan iPhone</button>
+    <a id="openPair" hidden>Buka Pintasan untuk menyelesaikan</a>
+    <p id="pairHint" hidden></p></div>
+  </div>
+  <div>
+    <b>3</b><div><strong>Izinkan Foto dan atur charger</strong>
+    <p>Jalankan sekali dan izinkan akses Foto serta koneksi ke MyCloud. Di Pintasan, pilih Otomasi → + → Pengisi Daya → Tersambung → Jalankan Segera → Backup MyCloud.</p>
+    <a id="runShortcut" href="shortcuts://run-shortcut?name=Backup%20MyCloud" data-icon="play" hidden>Jalankan backup</a></div>
+  </div>
+</div>
+<p class="note">Pintasan memeriksa foto dari dua hari terakhir, hingga 18 MiB per foto. Gunakan galeri web untuk koleksi lama, Live Photos dan video. Akses unggah tersimpan di folder Shortcuts dan dapat tersinkron melalui iCloud. Jangan bagikan file akses itu.</p>
+<div class="backupActions">
+  <button id="testBackup" data-icon="check" disabled>Tes koneksi</button>
+  <button class="danger" id="revokeToken" disabled>Putuskan akses</button>
+</div>
+<p role="status" id="backupResult"></p>
+<details id="manualSetup"><summary>Pengaturan manual dan panduan lanjutan</summary>
 <div class="copyRow"><div><small>URL API</small><code id="backupUrl"></code></div>
   <button data-icon="copy" id="copyUrl">Salin URL</button>
 </div>
@@ -58,10 +85,7 @@
 </div>
 <div class="backupActions">
   <button class="primary" id="createToken" disabled>Buat token</button>
-  <button id="testBackup" data-icon="check" disabled>Tes koneksi</button>
-  <button class="danger" id="revokeToken" disabled>Cabut</button>
 </div>
-<p role="status" id="backupResult"></p>
 <p class="note">Token hanya untuk mengunggah. Jangan bagikan Pintasan yang berisi token. Cabut token jika iPhone hilang atau Pintasan dibagikan.</p>
 <h2>Panduan di iPhone</h2>
 <p class="note">Buka halaman ini di Safari. Nama tindakan bisa berbeda sesuai bahasa iPhone. Uji satu foto kecil terlebih dahulu.</p>
@@ -127,6 +151,7 @@
     <dt>sha256</dt><dd>Variabel Hash dari file Asli</dd>
   </dl>
   <p>Kirim berurutan. <code>partial</code> berarti masih ada bagian berikutnya. Periksa <code>done</code> atau <code>duplicate</code> hanya setelah bagian terakhir. Jika gagal, kirim ulang seluruh file. Gunakan web untuk file di atas 18 MiB atau jika Pintasan mengubah format file. Untuk Live Photos, ekspor lalu cadangkan foto dan video pendamping secara terpisah.</p>
+</details>
 </details>
 </section>
 <input type="file" multiple accept="image/*,video/*,.heic,.heif,.mov,.mkv" hidden id="picker">

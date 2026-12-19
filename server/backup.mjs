@@ -1,6 +1,7 @@
 import {randomBytes,timingSafeEqual} from 'node:crypto'
 import {fail,hash,mac} from './s3.mjs'
 import {catalog,formats,invalidate,meta,original,thumb,validate} from './library.mjs'
+import {safeEqual} from './session.mjs'
 import {matches} from './uploads.mjs'
 
 const settings='metadata/shortcuts/device.json'
@@ -10,11 +11,39 @@ const token=(key,nonce)=>'mc1.'+nonce+'.'+mac(key,'shortcuts-upload:'+nonce).toS
 const mib=1024**2
 const maximum=18*mib
 
+// The pending challenge and active credential share one object. A conditional
+// write prevents two clients from redeeming the same challenge concurrently.
+const pairingCode=(key,id)=>'mcp1.'+id+'.'+mac(key,'shortcuts-pair:'+id).toString('hex')
+export async function claimBackup(s,key,req){
+  const code=(await req.text()).trim()
+  const parts=/^mcp1\.([0-9a-f]{32})\.[0-9a-f]{64}$/.exec(code)
+  if(!parts || !safeEqual(code,pairingCode(key,parts[1])))fail(401,'Kode tidak valid.')
+  const etag=(await s.head(settings))?.headers.get('etag')
+  const pending=(await s.json(settings))?.pending
+  if(!pending || pending.expires<=Date.now() || !safeEqual(pending.digest,hash(code)))
+    fail(410,'Kode telah dipakai atau kedaluwarsa. Hubungkan ulang dari MyCloud.')
+  if(!etag)fail(502,'Gateway tidak menyediakan ETag. Kode tidak ditukarkan.')
+  const device={nonce:random(),created:new Date().toISOString(),paired:true}
+  await s.save(settings,device,{'if-match':etag})
+  return new Response('Bearer '+token(key,device.nonce),{headers:{'content-type':'text/plain; charset=utf-8'}})
+}
+
 // Only authenticated web sessions can change the active device or obtain its token.
 export async function manageBackup(s,key,path,method){
+  const issuing=path==='/api/backup/pair' && method==='POST'
+  const head=issuing?await s.head(settings):null
   const device=await s.json(settings)
   if(path==='/api/backup/status' && method==='GET'){
-    return {active:!!device,created:device?.created,last:await s.json(lastKey)||null}
+    return {active:!!device?.nonce,paired:!!device?.paired,created:device?.created,last:await s.json(lastKey)||null}
+  }
+  if(issuing){
+    const etag=head?.headers.get('etag')
+    if(head && !etag)fail(502,'Gateway tidak menyediakan ETag untuk menghubungkan perangkat.')
+    const code=pairingCode(key,random())
+    const expires=Date.now()+5*60*1000
+    await s.save(settings,{...device,pending:{digest:hash(code),expires}},
+      etag?{'if-match':etag}:{'if-none-match':'*'})
+    return {code,expires}
   }
   if(path==='/api/backup/token'){
     if(method==='DELETE'){
@@ -28,7 +57,7 @@ export async function manageBackup(s,key,path,method){
     }
   }
   if(path==='/api/backup/copy' && method==='POST'){
-    if(!device)fail(409,'Buat token baru terlebih dahulu.')
+    if(!device?.nonce)fail(409,'Buat token baru terlebih dahulu.')
     return {token:token(key,device.nonce)}
   }
   fail(404,'Rute backup tidak ditemukan.')
@@ -70,7 +99,8 @@ async function receive(s,form,nonce,limit){
   const previous=Array.from({length:count-1},(_,i)=>key(i+1))
   const chunks=await Promise.all(previous.map(async name=>Buffer.from(await (await s.get(name)).arrayBuffer())))
   const combined=Buffer.concat([...chunks,bytes])
-  if(combined.length>maximum||hash(combined)!==digest)fail(422,'SHA-256 tidak cocok. Ulangi dengan file asli.')
+  const source=form.get('encoding')==='base64'?combined.toString('base64'):combined
+  if(combined.length>maximum||hash(source)!==digest)fail(422,'SHA-256 tidak cocok. Ulangi dengan file asli.')
   return {bytes:combined,name:form.get('name'),previous}
 }
 
@@ -141,7 +171,20 @@ export async function deviceBackup(s,nonce,req,limit,test){
     return {ok:true}
   }
   let form
-  try{form=await req.formData()}catch{fail(400,'Pilih Request Body berupa Form.')}
+  if(req.headers.get('content-type')?.split(';')[0]==='application/json'){
+    let input
+    try{input=await req.json()}catch{fail(400,'Data Pintasan tidak valid.')}
+    if(input?.encoding!=='base64')fail(400,'Format Pintasan tidak valid.')
+    form=new FormData()
+    for(const name of ['name','date','sha256','count','part','data','encoding']){
+      if(input[name])form.set(name,String(input[name]))
+    }
+    if(typeof input.preview==='string' && input.preview.length){
+      form.set('thumbnail',new Blob([Buffer.from(input.preview,'base64')],{type:'image/jpeg'}),'preview.jpg')
+    }
+  }else{
+    try{form=await req.formData()}catch{fail(400,'Pilih Request Body berupa Form.')}
+  }
   const input=await receive(s,form,nonce,limit)
   if(input.pending)return {state:'partial',part:input.part,count:input.count}
   const result=await store(s,form,input,limit)

@@ -143,3 +143,13 @@ nav button{padding:6px 2px;font-size:clamp(9px,2.8vw,11px)}
 .wideLabel{white-space:pre}
 }
 .grid .noPreview svg{position:static;width:32px;height:32px;fill:none;color:var(--muted);background:none}
+.setupSteps{margin:10px 0 20px}
+.setupSteps>div{display:flex;gap:14px;border-bottom:1px solid var(--line);padding:18px 0}
+#backup .setupSteps b{border-radius:50%;color:var(--blue);background:#213350;flex:none;width:28px;height:28px;text-align:center;line-height:28px}
+.setupSteps p{font-size:14px;margin:4px 0 12px}
+.setupSteps a,.setupSteps button{width:fit-content;max-width:100%;min-height:44px}
+.setupSteps a:not(.primary),#instantBackup{color:var(--blue);background:#20314b}
+#openPair{margin:8px 0}
+#backup #pairHint{color:var(--blue);margin-top:12px}
+#deviceStatus.ready{color:#7be2b0}
+#manualSetup>summary{color:var(--muted)}

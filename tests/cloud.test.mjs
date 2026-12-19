@@ -39,6 +39,8 @@ function mock(){
       return new Response('<CompleteMultipartUploadResult/>')
     }
     if(method==='PUT'){
+      if(headers['if-match'] && (!data.has(key) || headers['if-match']!=='"'+hash(data.get(key))+'"'))
+        return new Response(null,{status:412})
       if(headers['if-none-match']==='*'&&data.has(key))return new Response(null,{status:412})
       data.set(key,Buffer.from(body))
       return new Response(null)
@@ -46,7 +48,7 @@ function mock(){
     if(method==='DELETE'){data.delete(key);return new Response(null,{status:204})}
     if(!data.has(key))return new Response(null,{status:404})
     let value=data.get(key)
-    if(method==='HEAD')return new Response(null,{headers:{'content-length':value.length}})
+    if(method==='HEAD')return new Response(null,{headers:{'content-length':value.length,etag:'"'+hash(value)+'"'}})
     if(corrupt && key.includes('/photos/'))value=Buffer.alloc(value.length)
     if(headers.range){
       const [,a,b]=/bytes=(\d+)-(\d+)/.exec(headers.range)
@@ -269,4 +271,65 @@ test('Shortcuts split mode reassembles a video and cleans staged chunks',async()
   assert.equal(gallery.video.size,bytes.length)
   assert.equal(gallery.items[0].preview,false)
   assert.equal((await (await begin(bytes)).json()).state,'duplicate')
+})
+
+test('pairing requires login, is short-lived, single use and rotates upload-only credentials',async()=>{
+  const {api,login,data}=mock()
+  const key='media/metadata/shortcuts/device.json'
+  const issue=async()=>(await api('backup/pair','POST')).json()
+  const fromPhone={cookie:'','x-mycloud':'','content-type':'text/plain'}
+  const claim=code=>api('backup/claim','POST',Buffer.from(code),fromPhone)
+  assert.equal((await api('backup/pair','POST')).status,401)
+  await login()
+  assert.equal((await api('backup/pair','POST',null,{'x-mycloud':''})).status,403)
+  const expired=await issue()
+  assert.ok(expired.expires>Date.now() && expired.expires<=Date.now()+300000)
+  const state=JSON.parse(data.get(key))
+  assert.ok(!data.get(key).toString().includes(expired.code))
+  state.pending.expires=Date.now()-1
+  data.set(key,Buffer.from(JSON.stringify(state)))
+  assert.equal((await claim(expired.code)).status,410)
+  assert.equal((await claim('invalid')).status,401)
+  const superseded=await issue()
+  const {code}=await issue()
+  assert.equal((await claim(superseded.code)).status,410)
+  assert.equal((await api('backup/copy','POST')).status,409)
+  const responses=await Promise.all([claim(code),claim(code)])
+  assert.deepEqual(responses.map(r=>r.status).sort(),[200,409])
+  const success=responses.find(r=>r.ok)
+  assert.match(success.headers.get('cache-control'),/no-store/)
+  const authorization=await success.text()
+  assert.match(authorization,/^Bearer mc1\.[0-9a-f]{32}\.[0-9a-f]{64}$/)
+  const phone={...fromPhone,authorization}
+  assert.equal((await claim(code)).status,410)
+  assert.equal((await api('gallery','GET',undefined,phone)).status,401)
+  assert.equal((await (await api('backup/status')).json()).paired,true)
+  const next=await issue()
+  assert.equal((await api('backup/test','POST',undefined,phone)).status,200)
+  assert.equal((await claim(next.code)).status,200)
+  assert.equal((await api('backup/test','POST',undefined,phone)).status,401)
+  const pending=await issue()
+  await api('backup/token','DELETE')
+  assert.equal((await claim(pending.code)).status,410)
+})
+
+test('installed Shortcut uploads JSON chunks, checks integrity and deduplicates',async()=>{
+  const {api,login,data}=mock()
+  await login()
+  const {code}=await (await api('backup/pair','POST')).json()
+  const guest={cookie:'','x-mycloud':''}
+  const authorization=await (await api('backup/claim','POST',Buffer.from(code),guest)).text()
+  const photo=Buffer.concat([jpeg,Buffer.alloc(2*1024**2)])
+  const encoded=photo.toString('base64')
+  const parts=encoded.match(/.{1,2097152}/g)
+  const payload={date:'2026-10-03 10:00:00',name:'IMG_77.jpg',sha256:hash(encoded).toUpperCase(),
+    preview:jpeg.toString('base64'),count:String(parts.length),encoding:'base64'}
+  const send=async i=>api('backup','POST',{...payload,data:parts[i],part:String(i+1)},
+    {...guest,authorization,'content-type':'application/json; charset=utf-8'})
+  for(const expected of ['done','duplicate']){
+    assert.equal((await (await send(0)).json()).state,'partial')
+    assert.equal((await (await send(1)).json()).state,expected)
+  }
+  assert.deepEqual(data.get('media/photos/2026/10/'+hash(photo)+'.jpg'),photo)
+  assert.deepEqual(data.get('media/thumbnails/'+hash(photo)+'.jpg'),jpeg)
 })

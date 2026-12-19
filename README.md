@@ -38,7 +38,23 @@ Untuk menguji rute lengkap di komputer dengan Netlify CLI, gunakan `npx netlify 
 
 ## Backup Otomatis dari iPhone (Netlify)
 
-Setelah deploy, masuk ke galeri melalui Safari dan buka **Backup** di navigasi bawah atau **Backup Otomatis** di sidebar. Ikuti panduan di halaman tersebut. Tekan **Buat token**, **Tes koneksi**, lalu uji satu foto. Tes koneksi memakai token dan menulis objek uji sementara. Hanya unggahan dari Pintasan yang memperbarui status file terakhir.
+### Persiapan sekali oleh pemilik situs
+
+1. Di Finder, buka folder `shortcuts` dan klik dua kali **Siapkan Pintasan.command**. File ini menggunakan `plutil` dan `shortcuts sign --mode anyone` dari macOS. Apple menerima salinan templat untuk validasi. Templat tidak menyertakan token, foto, atau kata sandi.
+2. Pastikan `shortcuts/Backup MyCloud.shortcut` sudah dihasilkan. Sertakan file tersebut dan `shortcuts/origin.txt` di repositori yang di-deploy ke Netlify. Build menampilkan tautan instalasi hanya untuk arsip bertanda tangan pada domain yang sesuai. Jika file belum ada, unggahan web dan konfigurasi manual masih tersedia.
+3. Domain bawaan adalah `https://mycloud-sayid.netlify.app`. Jika domain berubah, buat ulang templat dengan `python3 tools/shortcut.py --origin https://domain-anda.example --sign`, lalu deploy ulang arsip dan origin secara bersamaan.
+
+### Di iPhone
+
+1. Buka MyCloud di Safari, masuk, lalu pilih **Backup → Pasang Pintasan**. Ketuk file di Unduhan Safari dan pilih **Tambah Pintasan**. Pertahankan nama **Backup MyCloud**.
+2. Kembali ke Safari lalu pilih **Hubungkan iPhone**. Bila Safari tidak berpindah otomatis, tekan **Buka Pintasan untuk menyelesaikan**. [Skema URL Apple](https://support.apple.com/guide/shortcuts/apd624386f42/ios) mengirim kode satu kali ke Pintasan lokal. Kode berlaku lima menit. Penggunaan kode baru yang berhasil mengganti akses perangkat lama.
+3. Izinkan penyimpanan file akses di folder Shortcuts. File ini dapat tersinkron lewat iCloud Drive. Jangan membagikannya. Kembali ke situs, tekan **Jalankan backup**, izinkan akses Foto dan koneksi ke domain sendiri, lalu periksa galeri. Untuk menghentikan akses, pilih **Putuskan akses**.
+4. Di Pintasan pilih **Otomasi → + → Pengisi Daya → Tersambung → Jalankan Segera → Backup MyCloud**. Uji dengan mencolokkan pengisi daya. iOS dapat menghentikan pekerjaan lama saat terkunci.
+5. Templat memproses foto dari dua hari terakhir, maksimal 18 MiB per foto. File yang identik dideteksi di server. Untuk koleksi lama, video, komponen Live Photo, dan file lebih besar, gunakan unggahan web. Status web menunjukkan file terakhir, bukan jaminan semua item telah dicadangkan.
+
+### Alternatif manual
+
+Buka **Pengaturan manual dan panduan lanjutan** di halaman Backup untuk membuat Pintasan sendiri. Tes koneksi melakukan pemeriksaan token serta baca/tulis objek uji di bucket.
 
 - Salin URL dan nilai lengkap header Authorization ke [Get Contents of URL](https://support.apple.com/en-tm/guide/shortcuts/apd58d46713f/ios). Gunakan POST Form dengan file asli pada kolom file. Jangan memasukkan kredensial S3 atau SESSION_SECRET ke Pintasan. Upload langsung dibatasi 4 MiB per file. Mode potongan dengan Base64 dibatasi 18 MiB dan tetap tunduk pada batas waktu fungsi.
 - [Pilih koleksi](https://support.apple.com/en-lamr/guide/shortcuts/apdbdab3433f/ios) dan [atur otomatisasi](https://support.apple.com/guide/shortcuts/add-automations-apdfbdbd7123/ios) di iPhone. Tidak ada akses otomatis ke galeri dari website. Periksa hasil secara berkala. Filter dua hari dapat melewatkan foto lama yang baru diimpor dan file saat otomatisasi tidak berjalan. Pengiriman ulang memakai bandwidth walaupun duplikat tidak disimpan lagi.

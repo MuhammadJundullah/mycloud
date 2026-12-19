@@ -93,7 +93,51 @@ function galleryApp(){
       $('backupResult').classList.toggle('error',error)
       $('backupResult').textContent=value
     }
+    const hostMatches=$('backup').dataset.origin===location.origin
+    const downloadable=hostMatches && $('backup').dataset.signed==='true'
+    $('installShortcut').hidden=!downloadable
+    $('instantBackup').hidden=downloadable
+    $('instantBackup').onclick=()=>$('picker').click()
+    if(!downloadable)$('installHint').textContent=hostMatches
+      ?'File instalasi belum tersedia. Pemilik situs perlu menjalankan Siapkan Pintasan.command di Mac lalu menyertakan hasilnya saat deploy. Jika sudah terpasang, lanjut ke langkah 2.'
+      :'Buka '+$('backup').dataset.origin+' di Safari untuk menghubungkan iPhone.'
+    let pairing,expiryTimer,paired=false,created
+    function clearPair(){
+      clearTimeout(expiryTimer)
+      pairing=null
+      $('openPair').removeAttribute('href')
+      $('openPair').hidden=true
+      $('pairHint').hidden=true
+    }
+    function followPair(){
+      if(!pairing||Date.now()>=pairing.expires){
+        clearPair()
+        report('Kode kedaluwarsa. Tekan Hubungkan iPhone lagi.',true)
+        return
+      }
+      // The code is short-lived and sent only to the local Shortcuts URL scheme.
+      const link='shortcuts://run-shortcut?name=Backup%20MyCloud&input=text&text='+encodeURIComponent(pairing.code)
+      $('openPair').href=link
+      $('openPair').hidden=false
+      $('pairHint').hidden=false
+      $('pairHint').textContent='Jika Pintasan tidak terbuka, tekan tautan di atas. Kembali ke sini setelah menyetujui akses.'
+      location.href=link
+    }
+    $('connectPhone').onclick=()=>{
+      if(active && !confirm('Menghubungkan iPhone ini akan mengganti akses unggah sebelumnya setelah berhasil. Lanjutkan?'))return
+      perform(async()=>{
+        clearPair()
+        pairing=await api('backup/pair','POST')
+        expiryTimer=setTimeout(()=>{clearPair();report('Kode telah kedaluwarsa. Silakan hubungkan ulang.')},300000)
+        report('')
+        followPair()
+      })
+    }
+    document.addEventListener('visibilitychange',()=>{
+      if(!document.hidden && !$('backup').hidden && !busy)$('backupRefresh').click()
+    })
     function controls(){
+      $('connectPhone').disabled=busy||!loaded||!hostMatches
       for(const name of ['copyToken','testBackup','revokeToken'])$(name).disabled=busy||!active
       $('createToken').disabled=busy||!loaded
       $('backupRefresh').disabled=busy
@@ -122,18 +166,29 @@ function galleryApp(){
       const info=await api('backup/status')
       loaded=true
       active=info.active
-      $('deviceStatus').textContent=active?'Token aktif':'Belum aktif'
+      paired=!!info.paired
+      const connected=paired && pairing && info.created!==created
+      if(connected)clearPair()
+      created=info.created
+      $('deviceStatus').textContent=paired?'Terhubung':active?'Akses manual':'Belum aktif'
+      $('deviceStatus').classList.toggle('ready',paired)
+      $('runShortcut').hidden=!paired||!hostMatches
+      $('connectPhone').textContent=paired?'Hubungkan ulang':'Hubungkan iPhone'
+      $('connectPhone').classList.toggle('primary',!paired)
+      $('runShortcut').classList.toggle('primary',paired)
+      $('installStep').hidden=paired && !downloadable
       $('tokenHint').textContent=active?'Dibuat '+when(info.created):'Buat token sebelum menyalin'
       $('createToken').textContent=active?'Ganti token':'Buat token'
       $('backupLast').textContent=info.last?.name||'Belum ada backup'
       $('backupTime').textContent=info.last?when(info.last.at)+' · '+bytes(info.last.size)+' · '+
         (info.last.state==='duplicate'?'Sudah tersimpan':'Terverifikasi'):'Jalankan Pintasan untuk mengirim file pertama.'
-      report('')
+      report(connected?'Kode diterima. Jalankan backup sekali untuk memeriksa akses Foto.':'')
     }
     $('backupRefresh').onclick=()=>perform(refresh)
     $('createToken').onclick=()=>{
       if(active && !confirm('Token lama akan berhenti berfungsi. Ganti token sekarang?'))return
       perform(async()=>{
+        clearPair()
         await api('backup/token','POST')
         await refresh()
         report('Token siap. Salin dan tempel ke header Authorization di Pintasan.')
@@ -142,6 +197,7 @@ function galleryApp(){
     $('revokeToken').onclick=()=>{
       if(!confirm('Hentikan akses Pintasan? Foto yang sudah tersimpan tetap aman.'))return
       perform(async()=>{
+        clearPair()
         await api('backup/token','DELETE')
         await refresh()
         report('Akses Pintasan sudah dicabut.')

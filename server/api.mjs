@@ -1,7 +1,7 @@
 import {randomBytes} from 'node:crypto'
 import {bucket,fail,mac} from './s3.mjs'
 import {gallery,media} from './library.mjs'
-import {manageBackup,deviceBackup,checkToken} from './backup.mjs'
+import {claimBackup,manageBackup,deviceBackup,checkToken} from './backup.mjs'
 import {start,upload} from './uploads.mjs'
 
 import {safeEqual,sessionKey,auth,privateHandler} from './session.mjs'
@@ -19,6 +19,10 @@ export function makeHandler(env,storage) {
     const method=req.method
     const limit=Number(env.STORAGE_LIMIT_GB||100)*1e9
     if(!Number.isSafeInteger(limit)||limit<=0)fail(503,'Batas penyimpanan tidak valid.')
+    if(method==='POST' && path==='/api/backup/claim'){
+      storage??=bucket(env)
+      return claimBackup(storage,sessionKey(env),req)
+    }
     if(method==='POST' && (path==='/api/backup'||path==='/api/backup/test')){
       const nonce=checkToken(req,sessionKey(env))
       storage??=bucket(env)
