@@ -6,7 +6,35 @@ app_port: 7860
 
 # MyCloud
 
-Galeri pribadi satu pengguna dengan FastAPI, HTML, CSS, JavaScript dan Hugging Face Storage Bucket privat. File asli disimpan tanpa konversi. Aplikasi menerima byte yang dikirim pemilih file perangkat. Bila iOS menawarkan pilihan format, pilih format asli agar perangkat tidak mengonversi HEIC atau MOV sebelum mengirimnya.
+Galeri pribadi satu pengguna dengan Netlify Functions atau FastAPI, HTML, CSS, JavaScript dan Hugging Face Storage Bucket privat. File asli disimpan tanpa konversi. Aplikasi menerima byte yang dikirim pemilih file perangkat. Bila iOS menawarkan pilihan format, pilih format asli agar perangkat tidak mengonversi HEIC atau MOV sebelum mengirimnya.
+
+## Deploy utama di Netlify Free
+
+Versi Netlify menggunakan dua Functions Node.js dan bucket privat yang sama. Tidak perlu menjalankan Uvicorn, Docker, Neon, atau server tambahan. Versi FastAPI tetap tersedia untuk penggunaan lokal dan Docker. Pilih satu deployment untuk menulis ke prefiks bucket yang sama.
+
+1. Sambungkan repositori lengkap ke Netlify. Di **Project configuration → Build & deploy**, kosongkan **Base directory** dan **Package directory** yang sebelumnya menunjuk ke `static`. File `netlify.toml` harus terbaca dari root. Gunakan build command `npm run build`, publish directory `dist`, dan functions directory `netlify/functions`. Hindari mengunggah folder static atau dist saja karena API perlu ikut dibangun.
+2. Siapkan bucket sesuai panduan di bawah. Di **Environment variables**, isi S3_ENDPOINT, S3_REGION, S3_ACCESS_KEY, S3_SECRET_KEY, S3_BUCKET, S3_PREFIX, STORAGE_LIMIT_GB, APP_USERNAME, APP_PASSWORD, SESSION_SECRET. Gunakan nilai mentah tanpa tanda kutip. Pastikan variabel tersedia pada runtime **Functions** dalam konteks Production. Simpan kunci, kata sandi, dan rahasia sesi sebagai secret. PORT tidak diperlukan di Netlify. Jangan tandai angka limit, region atau prefiks publik sebagai secret. Tetap aktifkan pemindaian rahasia.
+3. Deploy ulang. Pastikan **Functions** menampilkan `login` dan `cloud`. Tanpa login, `/api/session` mengembalikan JSON dengan signedIn false dan `/api/gallery` mengembalikan 401. Jika 404, cek direktori build dan daftar fungsi. Jika 503, cek variabel runtime. Buka halaman awal untuk masuk, lalu periksa Penyimpanan dan uji unggah satu file kecil sebelum mengirim koleksi.
+4. Untuk menguji tanpa kredensial, gunakan Node.js 22 atau lebih baru dari direktori proyek.
+
+```sh
+npm ci
+npm run build
+npm test
+```
+
+Untuk menguji rute lengkap di komputer dengan Netlify CLI, gunakan `npx netlify dev` setelah build. Gunakan alamat localhost karena cookie memerlukan konteks aman. Direktori dist hanya memuat HTML dan aset publik. Tampilan galeri di /gallery tidak mengandung media atau data pengguna sebelum autentikasi.
+
+### Kuota dan batas Netlify
+
+- [Netlify Functions](https://docs.netlify.com/build/functions/configuration/) memiliki memori default 1 GB, batas waktu sinkron 60 detik dan payload buffered 6 MB dengan overhead Base64 untuk file biner. Aplikasi memakai ukuran default. Angka 4 GB dan 2 vCPU tidak diperlukan.
+- [Paket Free berbasis kredit](https://docs.netlify.com/manage/billing/billing-for-credit-based-plans/credit-based-pricing-plans/) menyediakan 300 kredit per bulan. Deploy production, permintaan, komputasi, dan lalu lintas memakai kredit. Pantau Usage & billing. Kuota bucket 100 GB terpisah dari kredit Netlify. Jika kredit habis, akses bisa dijeda. Paket legacy dapat berbeda.
+- Browser menghitung SHA-256 penuh secara bertahap, membaca tanggal EXIF bila terdeteksi dan membuat JPEG dari gambar atau frame video. Untuk codec yang tidak dapat dibaca browser, thumbnail berisi label format dan tanggal menggunakan waktu modifikasi. Pilih ulang berkas yang sama untuk melanjutkan setelah reload. Pertahankan tab aktif di iPhone.
+- Server memeriksa tanda format file, ukuran, dan hash potongan. Setiap dua potongan 3 MiB digabung menjadi bagian multipart 6 MiB. Bagian terakhir boleh lebih kecil. Batas 10.000 bagian berarti maksimal sekitar 58,6 GiB per file, tergantung ruang bucket. Server membaca kembali data asli dalam rentang hingga 18 MiB dan mencocokkan SHA-256 per bagian sebelum menyimpan metadata. Verifikasi menambah transfer dan pemakaian fungsi. Waktu nyata bergantung koneksi gateway.
+- Progres dan potongan sementara di pending/ disimpan di bucket sehingga bisa dilanjutkan lintas instans selama kurang dari enam hari. Sesudahnya, unggah ulang memulai pekerjaan baru. Data sementara unggahan yang ditinggalkan dapat tetap memakan kuota. Periksa sebelum menghapusnya secara manual. Batas kapasitas aplikasi adalah perkiraan saat mulai unggah. Upload serentak dan data sementara bisa melampauinya.
+- Foto dan video asli dibuka melalui redirect HTTPS sementara dari [gateway Hugging Face](https://huggingface.co/docs/hub/storage-buckets-s3). Jangan bagikan URL sementara, karena berlaku sampai kedaluwarsa. Unduhan sampai 16 MiB dikirim langsung dengan nama asli. File lebih besar memerlukan redirect CDN dan mungkin dibuka di tab browser. Gunakan Simpan atau Bagikan untuk menyimpan file tersebut. Jika gateway tidak memberikan redirect, unduhan besar tidak tersedia.
+- Cookie HttpOnly Secure SameSite Strict ditandatangani dan berlaku 24 jam. Logout menghapus cookie pada perangkat. Ganti SESSION_SECRET dan deploy ulang untuk membatalkan semua sesi apabila cookie bocor. Netlify membatasi login hingga enam permintaan per menit per IP dan domain.
+- Indeks galeri bersumber dari metadata per file. Cache di memori berlaku 30 detik dan metadata/gallery-cache.json mempercepat inisialisasi instans berikutnya. Gunakan Periksa koneksi untuk memuat ulang daftar. Impor awal koleksi besar dapat membutuhkan beberapa kali Coba lagi.
 
 ## Menyiapkan bucket
 
@@ -30,7 +58,7 @@ Jangan memasukkan rahasia ke repositori, Dockerfile, atau JavaScript. Gunakan ni
 
 [Kuota privat gratis](https://huggingface.co/docs/hub/storage-limits) berlaku di tingkat akun. Dasbor hanya menjumlahkan objek yang terbaca pada prefiks ini, termasuk thumbnail, JSON, dan objek tanpa indeks. Jumlah foto dan video hanya mencakup media yang terindeks. Sesuaikan limit jika akun dipakai untuk hal lain. Periksa biaya dan kuota aktual di akun sebelum mengunggah koleksi besar.
 
-## Menjalankan di macOS
+## Alternatif FastAPI di macOS
 
 Gunakan Python 3.12, misalnya dari Homebrew. Paket imageio-ffmpeg menyertakan FFmpeg pada platform yang menyediakan wheel. Pillow dan pillow-heif digunakan untuk foto.
 
@@ -59,7 +87,7 @@ docker run --rm --env-file .env -p 127.0.0.1:7860:7860 mycloud
 
 Masuk dan buka Penyimpanan → Periksa koneksi. Status menguji ListObjectsV2. Untuk memeriksa izin tulis, unggah satu foto uji, tunggu **Terverifikasi**, unduh file asli, lalu bandingkan dengan `shasum -a 256` pada kedua file. Unggah ulang untuk menguji duplikat. Periksa ulang setelah restart. Uji putar dan geser posisi sebuah video, lalu hapus hanya media uji. Jangan hapus salinan penting di perangkat sebelum memeriksa cadangan terpisah.
 
-## Pengujian tanpa akun
+## Pengujian FastAPI tanpa akun
 
 ```sh
 python -m pip install -r requirements-test.txt
@@ -69,7 +97,7 @@ node --check static/app.js
 
 Tes menggunakan klien S3 palsu di memori. Node hanya diperlukan untuk memeriksa sintaks JavaScript.
 
-## Cara kerja dan batasan
+## Cara kerja dan batasan versi FastAPI
 
 - Dua file dapat dikirim bersamaan melalui potongan 4 MiB. Jika terputus, klik **Coba lagi** di antrean pada halaman yang sama. File sementara yang tidak aktif selama satu jam dibersihkan berkala. Setelah reload atau restart, pilih file kembali. Pastikan disk sementara cukup untuk dua file terbesar dan percobaan gagal.
 - Satu pekerja memproses thumbnail dan transfer S3. boto3 menggunakan SigV4, path-style dan checksum when_required. Mulai 32 MiB, transfer memakai multipart dengan bagian 16 MiB dan tanpa thread paralel untuk menekan RAM. Ukuran ini lebih kecil dari rekomendasi performa gateway. Target RAM 512 MB perlu diuji pada perangkat deployment, terutama untuk HEIC resolusi tinggi. Foto dibatasi 52 megapiksel. Video perlu dapat dibaca FFmpeg untuk membuat thumbnail.

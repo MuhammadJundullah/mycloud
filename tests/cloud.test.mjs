@@ -1,0 +1,180 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import {makeHandler} from '../server/api.mjs'
+import {bucket,hash,signedRequest} from '../server/s3.mjs'
+import {CHUNK} from '../server/uploads.mjs'
+import {invalidate} from '../server/library.mjs'
+
+const env={APP_USERNAME:'alice',APP_PASSWORD:'test',SESSION_SECRET:'x'.repeat(32),
+  S3_ENDPOINT:'https://sample.s3.hf.co',S3_ACCESS_KEY:'key',S3_SECRET_KEY:'secret',S3_BUCKET:'photos'}
+const creds={username:'alice',password:'test'}
+const jpeg=Buffer.from('ffd8ffe000104a46494600ffd9','hex')
+
+function mock(){
+  const data=new Map(), multipart=new Map()
+  let corrupt=false
+  async function transport(url,options){
+    const {pathname,searchParams:q}=new URL(url)
+    const {headers,method,body}=options
+    assert.match(headers.authorization,/^AWS4-HMAC-SHA256 Credential=key\//)
+    assert.equal(headers['x-amz-content-sha256'],hash(body??''))
+    const key=pathname.slice('/photos/'.length)
+    if(q.has('list-type')){
+      const entries=[...data].map(([k,v])=>'<Contents><Key>'+k+'</Key><Size>'+v.length+'</Size></Contents>')
+      return new Response('<ListBucketResult>'+entries.join('')+'</ListBucketResult>')
+    }
+    if(q.has('uploads')){
+      multipart.set(key,[])
+      return new Response('<InitiateMultipartUploadResult><UploadId>one+/=</UploadId></InitiateMultipartUploadResult>')
+    }
+    if(q.has('uploadId')){
+      assert.equal(q.get('uploadId'),'one+/=')
+      if(method==='PUT'){
+        multipart.get(key)[Number(q.get('partNumber'))-1]=body
+        return new Response(null,{headers:{etag:'"part"'}})
+      }
+      assert.match(body,/<ETag>"part"<\/ETag>/)
+      data.set(key,Buffer.concat(multipart.get(key)))
+      multipart.delete(key)
+      return new Response('<CompleteMultipartUploadResult/>')
+    }
+    if(method==='PUT'){
+      if(headers['if-none-match']==='*'&&data.has(key))return new Response(null,{status:412})
+      data.set(key,Buffer.from(body))
+      return new Response(null)
+    }
+    if(method==='DELETE'){data.delete(key);return new Response(null,{status:204})}
+    if(!data.has(key))return new Response(null,{status:404})
+    let value=data.get(key)
+    if(method==='HEAD')return new Response(null,{headers:{'content-length':value.length}})
+    if(corrupt && key.includes('/photos/'))value=Buffer.alloc(value.length)
+    if(headers.range){
+      const [,a,b]=/bytes=(\d+)-(\d+)/.exec(headers.range)
+      return new Response(value.subarray(+a,+b+1),{status:206,headers:{
+        'content-length':+b-a+1,'content-range':'bytes '+a+'-'+b+'/'+value.length}})
+    }
+    return new Response(value,{headers:{'content-length':value.length}})
+  }
+  let cookie=''
+  async function api(path,method='GET',data,headers={}) {
+    const req=new Request('https://example.netlify.app/api/'+path,{method,
+      body:Buffer.isBuffer(data)?data:JSON.stringify(data),
+      headers:{cookie,'x-mycloud':'1',...headers}})
+    // New runtime instance for every request.
+    const res=await makeHandler(env,bucket(env,transport))(req)
+    if(res.headers.has('set-cookie'))cookie=res.headers.get('set-cookie').split(';')[0]
+    return res
+  }
+  const login=()=>api('login','POST',creds)
+  const begin=bytes=>api('uploads','POST',{id:hash(bytes),name:'Foto saya.jpg',date:'2026-10-03T10:00:00',
+    size:bytes.length,width:1,height:1,jpeg:jpeg.toString('base64')})
+  const send=(id,offset,bytes)=>api('uploads/'+id+'?offset='+offset,'PUT',bytes,{'x-chunk-sha256':hash(bytes)})
+  return {api,login,begin,send,data,corrupt(){corrupt=true}}
+}
+
+test('private routes, CSRF, login, session tamper and logout',async()=>{
+  const {api,login}=mock()
+  for(const path of ['gallery','status','uploads/a','media/x/thumb'])assert.equal((await api(path)).status,401)
+  assert.equal((await api('login','POST',creds,{'x-mycloud':''})).status,403)
+  assert.equal((await api('login','POST',creds,{origin:'https://other.example'})).status,403)
+  assert.equal((await api('login','POST',{...creds,password:'bad'})).status,401)
+  const r=await login()
+  assert.match(r.headers.get('set-cookie'),/HttpOnly; Secure; SameSite=Strict/)
+  assert.equal((await api('status')).status,200)
+  assert.equal((await api('gallery','GET',undefined,{cookie:'__Host-cloud=bad'})).status,401)
+  await api('logout','POST')
+  assert.equal((await api('gallery')).status,401)
+})
+
+for(const size of [256,CHUNK+40,CHUNK*6+42]){
+  test('upload, resume, verification, duplicate, gallery, range and removal '+size,async()=>{
+    const {api,login,begin,send,data}=mock()
+    await login()
+    const bytes=Buffer.alloc(size,8)
+    jpeg.copy(bytes)
+    const start=await (await begin(bytes)).json()
+    const id=hash(bytes)
+    assert.equal(start.id,id)
+    const path='uploads/'+id
+    for(let offset=0;offset<size;offset+=CHUNK){
+      const part=bytes.subarray(offset,offset+CHUNK)
+      const result=await (await send(id,offset,part)).json()
+      assert.equal(result.offset,offset+part.length)
+      assert.equal((await (await api(path)).json()).offset,result.offset)
+      assert.equal((await send(id,offset,part)).status,409)
+    }
+    let result=await (await api(path+'/finish','POST')).json()
+    if(size>6*CHUNK){
+      assert.equal(result.state,'processing')
+      result=await (await api(path+'/finish','POST')).json()
+    }
+    assert.equal(result.state,'done')
+    assert.equal((await (await begin(bytes)).json()).state,'duplicate')
+    assert.ok(![...data.keys()].some(k=>k.includes('pending')))
+    invalidate()
+    const gallery=await (await api('gallery?kind=photo&q=SAYA')).json()
+    assert.equal(gallery.items[0].id,id)
+    assert.equal(gallery.photo.size,size)
+    assert.equal((await (await api('gallery?kind=video')).json()).total,0)
+    const media='media/'+id
+    const range=await api(media+'/view','GET',undefined,{range:'bytes=-4'})
+    assert.equal(range.status,206)
+    assert.deepEqual(Buffer.from(await range.arrayBuffer()),bytes.subarray(-4))
+    assert.equal((await api(media+'/view','GET',undefined,{range:'bytes=8-2'})).status,416)
+    assert.equal((await api(media+'/thumb')).headers.get('content-type'),'image/jpeg')
+    assert.equal((await api(media,'DELETE')).status,200)
+    assert.equal(data.size,0)
+  })
+}
+
+test('reject invalid media, incomplete uploads and corrupted reads',async()=>{
+  const {api,login,begin,send,corrupt,data}=mock()
+  await login()
+  const bad=Buffer.alloc(30)
+  await begin(bad)
+  assert.equal((await send(hash(bad),0,bad)).status,422)
+  await begin(jpeg)
+  const path='uploads/'+hash(jpeg)+'/finish'
+  assert.equal((await api(path,'POST')).status,409)
+  await send(hash(jpeg),0,jpeg)
+  corrupt()
+  assert.equal((await api(path,'POST')).status,502)
+  assert.ok(!data.has('media/metadata/'+hash(jpeg)+'.json'))
+})
+
+test('CDN receives no private headers',async()=>{
+  const s=bucket(env,async(url,opts)=>{
+    if(String(url).startsWith(env.S3_ENDPOINT))return new Response(null,{status:302,headers:{location:'https://cdn.example/object'}})
+    assert.deepEqual(opts.headers,{range:'bytes=1-2'})
+    return new Response('ok')
+  })
+  assert.equal(await (await s.get('a',{headers:{range:'bytes=1-2'}})).text(),'ok')
+  assert.equal((await s.get('a',{redirect:true})).status,302)
+})
+
+test('SigV4 matches botocore reference signature including encoded upload ID',()=>{
+  const request=signedRequest(env,'PUT','media/test.jpg',{uploadId:'one+/=',partNumber:1},'hello',new Date('2026-01-01'))
+  assert.equal(request.url,env.S3_ENDPOINT+'/photos/media/test.jpg?partNumber=1&uploadId=one%2B%2F%3D')
+  assert.ok(request.headers.authorization.endsWith('Signature=32f123399670b41a20f2e6e36ae5b2206d0286c768b5036b3497a7317ace2c90'))
+})
+
+test('S3 pagination and private prefix',async()=>{
+  let pages=0
+  const s=bucket(env,async url=>{
+    const p=new URL(url).searchParams
+    assert.equal(p.get('prefix'),'media/')
+    assert.equal(p.get('list-type'),'2')
+    if(pages)assert.equal(p.get('continuation-token'),'a+/=')
+    const token=pages++?'':'<NextContinuationToken>a+/=</NextContinuationToken>'
+    return new Response('<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Contents><Key>media/'+pages+'</Key><Size>20</Size></Contents>'+token+'</ListBucketResult>')
+  })
+  assert.deepEqual(await s.list(),new Map([['1',20],['2',20]]))
+})
+
+test('Netlify paths are distinct and login is rate limited',async()=>{
+  const login=await import('../netlify/functions/login.mjs')
+  const cloud=await import('../netlify/functions/cloud.mjs')
+  assert.equal(login.config.path,'/api/login')
+  assert.equal(login.config.rateLimit.windowLimit,6)
+  for(const path of ['gallery','status','uploads','media/*','uploads/*','logout','session'])assert.ok(cloud.config.path.includes('/api/'+path))
+})

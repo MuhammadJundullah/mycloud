@@ -1,0 +1,16 @@
+{
+  "name": "mycloud-netlify",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "@noble/hashes": "https://registry.npmjs.org/@noble/hashes/-/hashes-2.4.0.tgz",
+    "@xmldom/xmldom": "https://registry.npmjs.org/@xmldom/xmldom/-/xmldom-0.9.12.tgz"
+  }
+}

@@ -1,4 +1,5 @@
 'use strict'
+const onNetlify=document.documentElement.dataset.netlifyApp==='true'
 const $ = id => document.getElementById(id)
 const paths = {
   grid:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
@@ -30,15 +31,17 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').cat
 window.addEventListener('pageshow',e=>{if(e.persisted) location.reload()})
 async function api(url,method='GET',data){
   const res=await fetch('/api/'+url,{method,headers:{'X-MyCloud':'1','Content-Type':'application/json'},body:JSON.stringify(data)})
-  if(res.status===401 && url!=='login') location.replace('/')
-  const result=await res.json()
+  if(res.status===401 && url!=='login' && url!=='session') location.replace('/')
+  if(res.status===429)throw new Error('Terlalu banyak permintaan. Coba lagi sebentar.')
+  const result=await res.json().catch(()=>{throw new Error('API mengembalikan HTTP '+res.status+'. Periksa konfigurasi deployment.')})
   if(!res.ok) throw Object.assign(new Error(typeof result.detail==='string'?result.detail:'Periksa format dan ukuran file.'),{status:res.status})
   return result
 }
 if($('login')){
+  if(onNetlify)api('session').then(r=>{if(r.signedIn)location.replace('/gallery/')}).catch(()=>{})
   $('login').onsubmit=async e=>{
     e.preventDefault()
-    try{await api('login','POST',Object.fromEntries(new FormData(e.target)));location.replace('/')}
+    try{await api('login','POST',Object.fromEntries(new FormData(e.target)));location.replace(onNetlify?'/gallery/':'/')}
     catch(err){document.querySelector('output').textContent=err.message}
   }
 }else galleryApp()
@@ -121,7 +124,7 @@ function galleryApp(){
     $('action').textContent=label
     $('action').onclick=action
   }
-  async function load(reset=true){
+  async function load(reset=true,fresh=false){
     if(reset){
       revision++
       items=[]
@@ -137,6 +140,7 @@ function galleryApp(){
     loading=true
     try{
       const query=new URLSearchParams({kind,q:$('search').value,oldest:$('sort').selectedIndex===1,offset:items.length})
+      if(onNetlify && fresh)query.set('fresh','1')
       const result=await api('gallery?'+query)
       if(rev!==revision)return
       stats(result)
@@ -170,7 +174,7 @@ function galleryApp(){
     scrollTo(0,0)
     load()
   })
-  $('refresh').onclick=()=>{status();load()}
+  $('refresh').onclick=()=>{status();load(true,true)}
   $('sort').onchange=()=>load()
   $('search').oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>load(),250)}
   async function remove(ids){
@@ -180,7 +184,7 @@ function galleryApp(){
       for(const id of ids)await api('media/'+id,'DELETE')
       toast('File dihapus dari MyCloud.')
     }catch(e){toast(e.message)}
-    load()
+    load(true,true)
   }
   $('delete').onclick=()=>remove([...selected])
   $('erase').onclick=()=>remove([items[current].id])
@@ -193,7 +197,7 @@ function galleryApp(){
     const media=document.createElement(video?'video':'img')
     $('download').href=$('fallback').href=url(item,'download')
     $('filename').textContent=item.name
-    $('info').textContent=bytes(item.size)+' · '+item.width+' × '+item.height+' · '+date(item.date)
+    $('info').textContent=bytes(item.size)+(item.width?' · '+item.width+' × '+item.height:'')+' · '+date(item.date)
     $('prev').disabled=!index
     $('next').disabled=index>=total-1
     $('zoom').hidden=video
@@ -243,11 +247,18 @@ function galleryApp(){
     $('queue').querySelector('progress').value=pct
     $('queueBtn').hidden=!jobs.length
   }
-  function chunk(j,offset){
+  async function chunk(j,offset){
+    const tools=onNetlify?await import('/static/prepare.js'):null
+    const part=j.file.slice(offset,offset+(tools?.CHUNK||4194304))
+    const checksum=tools?await tools.digest(part):null
     return new Promise((resolve,reject)=>{
       const xhr=new XMLHttpRequest()
       xhr.open('PUT','/api/uploads/'+j.id+'?offset='+offset)
       xhr.setRequestHeader('X-MyCloud','1')
+      if(checksum){
+        xhr.setRequestHeader('Content-Type','application/octet-stream')
+        xhr.setRequestHeader('X-Chunk-SHA256',checksum)
+      }
       xhr.timeout=180000
       xhr.upload.onprogress=e=>{
         j.sent=offset+e.loaded
@@ -258,10 +269,16 @@ function galleryApp(){
       xhr.onerror=xhr.ontimeout=()=>reject(new Error('Koneksi terputus.'))
       xhr.onload=()=>{
         if(xhr.status===401)location.replace('/')
-        if(xhr.status===200)resolve(JSON.parse(xhr.responseText))
-        else reject(new Error('Pengiriman gagal.'))
+        if(xhr.status===200){
+          try{resolve(JSON.parse(xhr.responseText))}catch{reject(new Error('Respons API tidak valid.'))}
+        }
+        else {
+          let message='Pengiriman gagal (HTTP '+xhr.status+').'
+          try{message=JSON.parse(xhr.responseText).detail||message}catch{}
+          reject(new Error(message))
+        }
       }
-      xhr.send(j.file.slice(offset,offset+4194304))
+      xhr.send(part)
     })
   }
   async function send(j){
@@ -274,16 +291,24 @@ function galleryApp(){
         catch(e){if(e.status!==404)throw e;j.id=null}
       }
       if(!j.id){
-        j.id=(await api('uploads','POST',{name:j.file.name,size:j.size,modified:j.file.lastModified})).id
-        r={offset:0}
+        const input=onNetlify?await (await import('/static/prepare.js')).prepare(j.file,j.label):
+          {name:j.file.name,size:j.size,modified:j.file.lastModified}
+        r=await api('uploads','POST',input)
+        j.id=r.id
+        r.offset??=0
       }
       const path='uploads/'+j.id
       while(r.offset<j.size)r=await chunk(j,r.offset)
       j.bar.value=j.sent=j.size
       update()
       j.label.textContent='Menyimpan dan memverifikasi…'
-      r=await api(path+'/finish','POST')
-      while(r.state==='processing'){await wait(1200);r=await api(path)}
+      if(!['done','duplicate'].includes(r.state))r=await api(path+'/finish','POST')
+      while(r.state==='processing'){
+        if(onNetlify){
+          j.label.textContent='Memverifikasi '+Math.floor(100*r.verified/j.size)+'%'
+          r=await api(path+'/finish','POST')
+        }else{await wait(1200);r=await api(path)}
+      }
       if(r.state==='failed')throw new Error(r.message)
       j.label.textContent=r.state==='duplicate'?'Sudah dicadangkan':'Terverifikasi'
       j.done=true
@@ -296,8 +321,8 @@ function galleryApp(){
       update()
       pump()
       if(!running){
-        if(!viewer.open)load()
-        else viewer.addEventListener('close',()=>load(),{once:true})
+        if(!viewer.open)load(true,true)
+        else viewer.addEventListener('close',()=>load(true,true),{once:true})
         const failed=jobs.filter(item=>!item.done).length
         toast(failed?failed+' file gagal. Buka antrean untuk mencoba lagi.':'Semua file sudah dicadangkan.')
       }
