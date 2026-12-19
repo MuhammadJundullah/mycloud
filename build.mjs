@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { mkdir, rm, copyFile, cp, readFile, writeFile } from 'node:fs/promises'
 
 await mkdir('dist/static/hash', {recursive:true})
@@ -22,6 +23,13 @@ const path='shortcuts/Backup MyCloud.shortcut'
 const archive=await readFile(path).catch(e=>{if(e.code!=='ENOENT')throw e})
 const signed=archive?.subarray(0,4).toString()==='AEA1'
 if(archive && !signed)throw Error('Jalankan Siapkan Pintasan.command di Mac untuk menandatangani Pintasan.')
+if(signed){
+  const checksums=(await readFile('shortcuts/signed.sha256','utf8')).split(/\r?\n/)
+  for(const name of ['Backup MyCloud.plist','Backup MyCloud.shortcut']){
+    const digest=createHash('sha256').update(await readFile('shortcuts/'+name)).digest('hex')
+    if(!checksums.includes(digest+'  '+name))throw Error('Templat berubah. Jalankan ulang Siapkan Pintasan.command.')
+  }
+}
 const target='dist/Backup MyCloud.shortcut'
 if(signed)await copyFile(path,target)
 else await rm(target,{force:true})

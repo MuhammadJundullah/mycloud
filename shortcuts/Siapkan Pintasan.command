@@ -11,5 +11,6 @@ if [[ "$(head -c 4 "$workdir/hasil.shortcut")" != 'AEA1' ]]; then
   exit 1
 fi
 mv "$workdir/hasil.shortcut" 'Backup MyCloud.shortcut'
-echo "Selesai. Sertakan shortcuts/Backup MyCloud.shortcut saat deploy ke Netlify."
+shasum -a 256 'Backup MyCloud.plist' 'Backup MyCloud.shortcut' > signed.sha256
+echo "Selesai. Sertakan seluruh folder shortcuts saat deploy ke Netlify."
 open -R "$PWD/Backup MyCloud.shortcut"

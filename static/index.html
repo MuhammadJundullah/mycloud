@@ -44,16 +44,21 @@
 </section>
 <section id="backup" hidden>
 <div class="bar"><h1>Backup Otomatis</h1><button id="backupRefresh" data-icon="refresh" aria-label="Perbarui status"></button></div>
-<p>Cadangkan foto dari iPhone saat pengisi daya terhubung dengan Pintasan Apple (Shortcuts).</p>
+<p>Mulai dari foto paling lama di iPhone. Setiap sesi memeriksa hingga 20 foto dan melanjutkan dari posisi terakhir.</p>
 <div class="backupSummary">
   <span data-icon="sync" class="syncIcon"></span>
   <div><small>File terakhir dari Pintasan</small><strong id="backupLast">Memeriksa…</strong><small id="backupTime"></small></div>
+</div>
+<div id="scanStatus" hidden>
+  <div class="backupRow"><strong id="scanLabel"></strong><button id="scanReset" data-icon="refresh">Periksa ulang</button></div>
+  <progress id="scanProgress" value="0" max="1" aria-label="Progres pemeriksaan foto"></progress>
+  <p class="note" id="scanDetail"></p>
 </div>
 <div class="backupRow"><h2>Hubungkan iPhone</h2><span id="deviceStatus" role="status"></span></div>
 <div class="setupSteps">
   <div id="installStep">
     <b>1</b><div><strong>Pasang Pintasan</strong>
-    <p id="installHint">Buka file dari Unduhan Safari, lalu pilih Tambah Pintasan. Pertahankan nama Backup MyCloud.</p>
+    <p id="installHint">Buka file dari Unduhan Safari, lalu pilih Tambah Pintasan. Jika sudah memakai versi lama, pilih Ganti. Pertahankan nama Backup MyCloud.</p>
     <a id="installShortcut" class="primary" data-icon="download" href="/Backup%20MyCloud.shortcut" download="Backup MyCloud.shortcut" hidden>Pasang Pintasan</a>
     <button id="instantBackup" data-icon="upload" hidden>Pilih foto untuk backup sekarang</button></div>
   </div>
@@ -70,7 +75,7 @@
     <a id="runShortcut" href="shortcuts://run-shortcut?name=Backup%20MyCloud" data-icon="play" hidden>Jalankan backup</a></div>
   </div>
 </div>
-<p class="note">Pintasan memeriksa foto dari dua hari terakhir, hingga 18 MiB per foto. Gunakan galeri web untuk koleksi lama, Live Photos dan video. Akses unggah tersimpan di folder Shortcuts dan dapat tersinkron melalui iCloud. Jangan bagikan file akses itu.</p>
+<p class="note">Pilih akses penuh ke Foto untuk memeriksa seluruh koleksi. Gunakan galeri web untuk foto di atas 18 MiB, Live Photos dan video. Setelah mengimpor foto lama atau mengubah urutan koleksi, tekan Periksa ulang. Akses unggah tersimpan di folder Shortcuts dan dapat tersinkron melalui iCloud. Jangan bagikan file akses itu.</p>
 <div class="backupActions">
   <button id="testBackup" data-icon="check" disabled>Tes koneksi</button>
   <button class="danger" id="revokeToken" disabled>Putuskan akses</button>
@@ -94,7 +99,7 @@
   <ol>
     <li>Tekan <b>Buat token</b>, lalu <b>Tes koneksi</b>. Ini menguji token dan bucket. Izin iPhone diuji pada langkah 3.</li>
     <li>Buka <b>Pintasan → +</b>. Beri nama <b>Backup MyCloud</b>.</li>
-    <li>Tambahkan <b>Find Photos</b> (Cari Foto). Atur <b>Media Type is Image</b>, urutan terbaru dahulu, lalu aktifkan <b>Limit</b> sebanyak 1. Gunakan satu foto kecil di bawah 4 MB.</li>
+    <li>Tambahkan <b>Find Photos</b> (Cari Foto). Atur <b>Media Type is Image</b>, urutkan <b>Date Taken → Oldest First</b>, lalu aktifkan <b>Limit</b> sebanyak 1. Gunakan satu foto kecil di bawah 4 MB.</li>
     <li>Tambahkan <b>Repeat with Each</b> (Ulangi dengan Setiap) untuk hasil foto. Letakkan semua tindakan langkah 2 sebelum <b>End Repeat</b>.</li>
   </ol>
 </details>
@@ -121,8 +126,8 @@
     <li>Setelah permintaan, gunakan <b>Get Dictionary Value</b> untuk kunci <code>state</code>. Jika hasil berbeda dari <code>done</code> dan juga berbeda dari <code>duplicate</code>, tampilkan pesan kesalahan dan hentikan Pintasan. Saat tes gunakan <b>Show Result</b> untuk melihat respons.</li>
     <li>Jalankan manual saat iPhone terbuka. Izinkan akses Foto dan pengiriman ke domain MyCloud milikmu. Periksa file terakhir dengan tombol segarkan di atas. Buka dan unduh foto dari galeri untuk memeriksa kualitasnya.</li>
     <li><code>done</code> berarti tersimpan dan terverifikasi. <code>duplicate</code> berarti sudah ada. Jalankan dua kali untuk menguji deteksi duplikat. Hapus <b>Show Result</b> setelah tes agar tidak menunggu interaksi.</li>
-    <li>Untuk koleksi lama, pindahkan filter <b>Find Photos</b> ke album atau rentang tanggal kecil. Nonaktifkan Limit dan kerjakan bertahap. Unggah file besar lewat tombol <b>Unggah</b> di galeri.</li>
-    <li>Untuk rutinitas harian, pilih <b>Date Taken is in the last 2 days</b>. Foto yang sama akan dikirim lagi tetapi tidak disimpan dua kali. Jika melewatkan beberapa hari, perlebar rentang. Foto lama yang baru diimpor bisa terlewat.</li>
+    <li>Untuk koleksi lama, atur filter <b>Find Photos</b> ke album atau rentang tanggal kecil. Nonaktifkan Limit dan kerjakan bertahap. Unggah file besar lewat tombol <b>Unggah</b> di galeri.</li>
+    <li>Versi manual ini tidak menyimpan posisi. Untuk melanjutkan otomatis dari foto terlama yang belum diperiksa, pasang Pintasan MyCloud di atas.</li>
     <li>Agar unggahan biasa tidak terhenti karena file besar, gunakan <b>Get Details of Files → File Size</b> pada Repeat Item. Jalankan tindakan kirim hanya jika ukurannya di bawah 4 MB. Catat file yang dilewati untuk diunggah lewat web.</li>
   </ol>
 </details>

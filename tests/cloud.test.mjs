@@ -333,3 +333,43 @@ test('installed Shortcut uploads JSON chunks, checks integrity and deduplicates'
   assert.deepEqual(data.get('media/photos/2026/10/'+hash(photo)+'.jpg'),photo)
   assert.deepEqual(data.get('media/thumbnails/'+hash(photo)+'.jpg'),jpeg)
 })
+
+test('oldest first: resume without resending duplicates and stop at page boundary',async()=>{
+  const {api,headers,data}=await pairPhone()
+  const send=input=>api('backup','POST',input,{...headers,'content-type':'application/json'})
+  const plan=async total=>(await send({action:'plan',total})).json()
+  const status=async()=>(await (await api('backup/status')).json()).progress
+  const id=hash(jpeg)
+  const file={name:'Oldest.jpg',date:'2001-01-01 10:00:00',sha256:id,encoding:'raw',
+    data:jpeg.toString('base64'),part:1,count:1}
+  const check=(batch,index)=>send({action:'check',batch,index,sha256:id})
+  let {first,last,batch}=await plan(22)
+  assert.deepEqual([first,last],[1,20])
+  assert.equal((await (await check(batch,1)).json()).state,'upload')
+  assert.equal((await send({...file,batch,index:1,data:'AAAA'})).status,422)
+  assert.equal((await status()).processed,0)
+  assert.equal((await send({...file,batch,index:1})).status,200)
+  assert.equal((await check(batch,3)).status,409)
+  const next=await plan(22)
+  assert.deepEqual([next.first,next.last],[2,21])
+  assert.equal((await check(batch,2)).status,409)
+  batch=next.batch
+  for(let index=1;index<=20;index++){
+    assert.equal((await (await check(batch,index)).json()).state,'duplicate')
+  }
+  assert.equal((await check(batch,21)).status,409)
+  const tail=await plan(22)
+  assert.deepEqual([tail.first,tail.last],[22,22])
+  const large=await send({action:'oversize',batch:tail.batch,index:1,count:13,name:'big.heic'})
+  assert.equal((await large.json()).state,'skipped')
+  assert.deepEqual(await status(),{processed:22,total:22,duplicates:20,skipped:1,lastSkipped:'big.heic'})
+  assert.equal((await plan(22)).state,'caughtup')
+  assert.equal((await plan(23)).first,23)
+  assert.equal((await plan(12)).first,1)
+  assert.equal((await api('backup/reset','POST',undefined,headers)).status,403)
+  assert.equal((await api('backup/reset','POST')).status,200)
+  assert.equal(await status(),null)
+  assert.equal((await plan(0)).state,'caughtup')
+  assert.equal((await plan(22)).first,1)
+  assert.ok(data.has('media/photos/2001/01/'+id+'.jpg'))
+})

@@ -71,7 +71,7 @@ function galleryApp(){
   function stats(r){
     const percent=r.used/r.limit*100
     $('usage').textContent=$('capacity').textContent=bytes(r.used)+' dari '+bytes(r.limit)
-    document.querySelectorAll('main section progress,aside progress').forEach(p=>p.value=percent)
+    document.querySelectorAll('#dashboard progress,aside progress').forEach(p=>p.value=percent)
     $('remaining').textContent=percent.toFixed(2)+'% terpakai · '+bytes(Math.max(0,r.limit-r.used))+' tersisa'
     for(const k of ['photo','video']){
       $(k+'s').textContent=r[k].count+(k==='photo'?' foto':' video')
@@ -137,6 +137,7 @@ function galleryApp(){
       if(!document.hidden && !$('backup').hidden && !busy)$('backupRefresh').click()
     })
     function controls(){
+      $('scanReset').disabled=busy||!loaded
       $('connectPhone').disabled=busy||!loaded||!hostMatches
       for(const name of ['copyToken','testBackup','revokeToken'])$(name).disabled=busy||!active
       $('createToken').disabled=busy||!loaded
@@ -152,6 +153,7 @@ function galleryApp(){
         if(!loaded){
           $('deviceStatus').textContent='Tidak tersedia'
           $('tokenHint').textContent='Perbarui status untuk mencoba lagi'
+          $('scanStatus').hidden=true
           $('backupLast').textContent='Status belum tersedia'
           $('backupTime').textContent=''
         }
@@ -179,12 +181,32 @@ function galleryApp(){
       $('installStep').hidden=paired && !downloadable
       $('tokenHint').textContent=active?'Dibuat '+when(info.created):'Buat token sebelum menyalin'
       $('createToken').textContent=active?'Ganti token':'Buat token'
+      const scan=info.progress
+      $('scanStatus').hidden=!scan
+      if(scan){
+        const {processed,total,duplicates,skipped,lastSkipped}=scan
+        $('scanLabel').textContent=processed+' dari '+total+' foto diperiksa'
+        $('scanProgress').max=total||1
+        $('scanProgress').value=processed
+        const next=processed<total?'Berikutnya foto ke-'+(processed+1)+'.':'Antrean selesai.'
+        const counts=(processed-duplicates-skipped)+' baru · '+duplicates+' sudah ada · '+skipped+' dilewati.'
+        $('scanDetail').textContent=next+' '+counts+(lastSkipped?' Terakhir di atas 18 MiB: '+lastSkipped:'')
+        $('runShortcut').textContent=processed<total?'Lanjutkan backup':'Periksa foto baru'
+      }else $('runShortcut').textContent='Jalankan backup'
       $('backupLast').textContent=info.last?.name||'Belum ada backup'
       $('backupTime').textContent=info.last?when(info.last.at)+' · '+bytes(info.last.size)+' · '+
         (info.last.state==='duplicate'?'Sudah tersimpan':'Terverifikasi'):'Jalankan Pintasan untuk mengirim file pertama.'
       report(connected?'Kode diterima. Jalankan backup sekali untuk memeriksa akses Foto.':'')
     }
     $('backupRefresh').onclick=()=>perform(refresh)
+    $('scanReset').onclick=()=>{
+      if(!confirm('Mulai pemeriksaan dari foto terlama pada sesi berikutnya? Cadangan yang ada tetap tersimpan.'))return
+      perform(async()=>{
+        await api('backup/reset','POST')
+        await refresh()
+        report('Posisi diatur ulang. Jalankan Pintasan untuk memulai dari foto terlama.')
+      })
+    }
     $('createToken').onclick=()=>{
       if(active && !confirm('Token lama akan berhenti berfungsi. Ganti token sekarang?'))return
       perform(async()=>{

@@ -92,42 +92,80 @@ def workflow(origin):
     end(missing)
     auth = add('gettext', WFTextActionText=text(saved))
     add('nothing')
+    def request(**params):
+        return add('downloadurl', WFURL=target, WFHTTPMethod='POST', ShowHeaders=True,
+                   WFHTTPHeaders=fields(Authorization=auth), WFHTTPBodyType='JSON',
+                   WFJSONValues=fields(**params))
+
+    def get(response, key):
+        return add('getvalueforkey', WFInput=ref(response), WFDictionaryKey=key,
+                   WFGetDictionaryValueType='Value')
+
+    def require(response, pattern):
+        state = get(response, 'state')
+        error = condition(match(state, pattern), 100)
+        notify('Pemeriksaan terhenti. Jalankan lagi untuk melanjutkan.')
+        add('exit')
+        end(error)
+        return state
+
     filters = [
-        dict(Property='Date Taken', Operator=1001, Removable=True, Values=dict(Number=2, Unit=16384)),
         dict(Property='Media Type', Operator=4, Removable=True,
              Values=dict(Unit=4, Enumeration=serial('WFStringSubstitutableState','Image'))),
     ]
-    photos = add('filter.photos', WFContentItemFilter=serial('WFContentPredicateTableTemplate',
-        dict(WFActionParameterFilterPrefix=1, WFContentPredicateBoundedDate=False,
-             WFActionParameterFilterTemplates=filters)))
-    outer = repeat(photos)
+    photos = add('filter.photos', WFContentItemSortProperty='Date Taken',
+                 WFContentItemSortOrder='Oldest First', WFContentItemLimitEnabled=False,
+                 WFContentItemFilter=serial('WFContentPredicateTableTemplate',
+                     dict(WFActionParameterFilterPrefix=1, WFContentPredicateBoundedDate=False,
+                          WFActionParameterFilterTemplates=filters)))
+    total = add('count', WFCountType='Items', Input=ref(photos))
+    plan = request(action='plan', total=total)
+    state = require(plan, '^(ready|caughtup)$')
+    caught_up = condition(match(state, '^caughtup$'))
+    notify('Tidak ada foto baru dalam antrean. Lihat foto yang dilewati di MyCloud.')
+    add('exit')
+    end(caught_up)
+    batch = get(plan, 'batch')
+    first = get(plan, 'first')
+    last = get(plan, 'last')
+    page = add('getitemfromlist', WFItemSpecifier='Items in Range', List=ref(photos),
+               WFItemRangeStart=ref(first), WFItemRangeEnd=ref(last))
+    outer = repeat(page)
     photo = dict(Type='Variable', VariableName='Repeat Item')
+    index = dict(Type='Variable', VariableName='Repeat Index')
     name = add('getitemname', WFInput=ref(photo))
     taken = dict(photo, Aggrandizements=[dict(Type='WFPropertyVariableAggrandizement',
                                                PropertyName='Date Taken')])
     date = add('format.date', WFDate=ref(taken), WFDateFormatStyle='Custom',
                WFDateFormat='yyyy-MM-dd HH:mm:ss', WFTimeFormatStyle='None')
     data = encode(photo)
-    digest = add('hash', WFHashType='SHA256', WFInput=ref(data))
     parts = match(data, '.{1,2097152}')
     count = add('count', WFCountType='Items', Input=ref(parts))
     fits = condition(count, 0, WFNumberValue=13)
+    # Hash the exact bytes represented by the chunks, including EXIF.
+    raw = add('base64encode', WFEncodeMode='Decode', WFInput=ref(data))
+    digest = add('hash', WFHashType='SHA256', WFInput=ref(raw))
+    check = request(action='check', batch=batch, index=index, sha256=digest)
+    state = require(check, '^(upload|duplicate)$')
+    needed = condition(match(state, '^upload$'))
     small = add('image.resize', WFImage=ref(photo), WFImageResizeWidth=320)
     jpg = add('image.convert', WFInput=ref(small), WFImageFormat='JPEG',
               WFImageCompressionQuality=0.7, WFImagePreserveMetadata=False)
     preview = encode(jpg)
     inner = repeat(parts)
-    add('downloadurl', WFURL=target, WFHTTPMethod='POST', ShowHeaders=True,
-        WFHTTPHeaders=fields(Authorization=auth), WFHTTPBodyType='JSON',
-        WFJSONValues=fields(data=dict(Type='Variable', VariableName='Repeat Item 2'),
-            part=dict(Type='Variable', VariableName='Repeat Index 2'), count=count,
-            name=name, date=date, sha256=digest, preview=preview, encoding='base64'))
+    response = request(data=dict(Type='Variable', VariableName='Repeat Item 2'),
+                       part=dict(Type='Variable', VariableName='Repeat Index 2'), count=count,
+                       name=name, date=date, sha256=digest, preview=preview, encoding='raw',
+                       batch=batch, index=index)
+    require(response, '^(partial|done|duplicate)$')
     end(inner, 'repeat.each')
+    end(needed)
     add('conditional', GroupingIdentifier=fits, WFControlFlowMode=1)
-    notify('Foto di atas 18 MiB dilewati. Gunakan unggahan web.')
+    skipped = request(action='oversize', batch=batch, index=index, name=name, count=count)
+    require(skipped, '^skipped$')
     end(fits)
     end(outer, 'repeat.each')
-    notify('Pintasan selesai. Cek hasil terakhir di halaman Backup MyCloud.')
+    notify('Sesi selesai. Lihat progres di MyCloud atau jalankan kembali untuk melanjutkan.')
     return dict(WFWorkflowName='Backup MyCloud',WFWorkflowClientVersion='2605',
                 WFWorkflowMinimumClientVersion=900,WFWorkflowMinimumClientVersionString='900',
                 WFWorkflowIcon=dict(WFWorkflowIconStartColor=463140863, WFWorkflowIconGlyphNumber=59511),

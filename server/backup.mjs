@@ -3,6 +3,7 @@ import {fail,hash,mac} from './s3.mjs'
 import {catalog,formats,invalidate,meta,original,thumb,validate} from './library.mjs'
 import {safeEqual} from './session.mjs'
 import {matches} from './uploads.mjs'
+import {queue,progress,reset} from './queue.mjs'
 
 const settings='metadata/shortcuts/device.json'
 const lastKey='metadata/shortcuts/latest.json'
@@ -34,7 +35,12 @@ export async function manageBackup(s,key,path,method){
   const head=issuing?await s.head(settings):null
   const device=await s.json(settings)
   if(path==='/api/backup/status' && method==='GET'){
-    return {active:!!device?.nonce,paired:!!device?.paired,created:device?.created,last:await s.json(lastKey)||null}
+    return {active:!!device?.nonce,paired:!!device?.paired,created:device?.created,last:await s.json(lastKey)||null,
+      progress:await progress(s,device?.nonce)}
+  }
+  if(path==='/api/backup/reset' && method==='POST'){
+    await reset(s,device?.nonce)
+    return {ok:true}
   }
   if(issuing){
     const etag=head?.headers.get('etag')
@@ -170,11 +176,15 @@ export async function deviceBackup(s,nonce,req,limit,test){
     }finally{await s.remove(probe)}
     return {ok:true}
   }
-  let form
+  let form,advance
   if(req.headers.get('content-type')?.split(';')[0]==='application/json'){
     let input
     try{input=await req.json()}catch{fail(400,'Data Pintasan tidak valid.')}
-    if(input?.encoding!=='base64')fail(400,'Format Pintasan tidak valid.')
+    if(input?.action || input?.batch || input?.encoding==='raw'){
+      const step=await queue(s,nonce,input)
+      if(step.state)return step
+      advance=step.advance
+    }else if(input?.encoding!=='base64')fail(400,'Format Pintasan tidak valid.')
     form=new FormData()
     for(const name of ['name','date','sha256','count','part','data','encoding']){
       if(input[name])form.set(name,String(input[name]))
@@ -191,5 +201,6 @@ export async function deviceBackup(s,nonce,req,limit,test){
   if(input.previous)await Promise.all(input.previous.map(k=>s.remove(k)))
   const last={...result,at:new Date().toISOString()}
   await s.save(lastKey,last)
+  if(advance)await advance(result.state)
   return {state:result.state,at:last.at}
 }
