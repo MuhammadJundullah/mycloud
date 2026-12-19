@@ -22,7 +22,8 @@ export function privateHandler(route){
       return response
     }catch(e){
       const known=Number.isInteger(e.status) && e.status>=400 && e.status<=599
-      return Response.json({detail:known?e.message:'Operasi gagal. Periksa koneksi S3 atau coba lagi.'},
+      const state=new URL(req.url).pathname==='/api/backup'?'error':undefined
+      return Response.json({state,detail:known?e.message:'Operasi gagal. Periksa koneksi S3 atau coba lagi.'},
         {status:known?e.status:502,headers:secureHeaders})
     }
   }

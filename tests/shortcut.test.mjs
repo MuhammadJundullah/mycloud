@@ -16,15 +16,24 @@ test('Shortcuts checks input, match results and missing credentials without empt
     })
   // WorkflowKit: 100 = has a value, 101 = has no value. 99 needs a comparison string.
   assert.deepEqual(codes,[
-    100, // pairing input
-    100, // valid token
-    101, // missing credential file
-    101, // invalid plan
-    100, // caught up
-    0,   // count < 13
-    101, // invalid preflight
-    100, // upload requested
-    101, // invalid upload response
-    101, // invalid skip response
+    100, 100,           // pairing input and valid response
+    100, 101, 100,      // diagnostic alert, missing file, diagnostic failure
+    101, 100, 100,      // invalid credential, alert, connectivity test
+    101, 100,           // invalid begin response
+    100, 101, 100,      // diagnostic branch and no photo
+    101, 100, 100,      // invalid plan and caught up
+    0,                  // count < 13
+    101, 100, 100,      // invalid preflight and upload requested
+    101, 100,           // invalid upload response
+    101, 100,           // invalid skip response
   ])
+  const actions=Array.from(doc.getElementsByTagName('string'),node=>node.textContent)
+  const diagnostic=actions.indexOf('^mycloud-test$')
+  const begin=actions.indexOf('begin')
+  const sample=actions.indexOf('is.workflow.actions.filter.photos')
+  const normal=actions.lastIndexOf('is.workflow.actions.filter.photos')
+  assert.ok(diagnostic>0 && diagnostic<begin && begin<sample && sample<normal)
+  assert.ok(actions.slice(sample,normal).includes('is.workflow.actions.exit'))
+  assert.ok(!actions.slice(sample,normal).includes('is.workflow.actions.downloadurl'))
+  assert.equal((source.match(/<key>WFContentItemLimitEnabled<\/key>\s*<true\/>/g)||[]).length,2)
 })

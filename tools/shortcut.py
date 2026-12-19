@@ -75,7 +75,9 @@ def workflow(origin):
 
     # Pairing passes a short-lived challenge as Shortcut Input. Never put a token in the workflow.
     code = add('gettext', WFTextActionText=text(dict(Type='ExtensionInput')))
-    pairing = condition(code, HAS_VALUE)
+    # Charger automations can also supply input. Only redeem pairing challenges.
+    challenge = match(code, r'^mcp1\.[a-f0-9]{32}\.[a-f0-9]{64}$')
+    pairing = condition(challenge, HAS_VALUE)
     reply = add('downloadurl', WFURL=target+'/claim', WFHTTPMethod='POST',
                 WFHTTPBodyType='File', WFRequestVariable=ref(code))
     valid = match(reply, r'^Bearer mc1\.[0-9a-f]{32}\.[0-9a-f]{64}$')
@@ -90,13 +92,38 @@ def workflow(origin):
     add('exit')
     end(pairing)
 
+    diagnostic = match(code, '^mycloud-test$')
+
+    def alert(message):
+        add('alert', WFAlertActionTitle='Backup MyCloud', WFAlertActionMessage=message,
+            WFAlertActionCancelButtonShown=False)
+
+    def testing(message):
+        test = condition(diagnostic, HAS_VALUE)
+        alert(message)
+        end(test)
+
+    def stop(message):
+        test = condition(diagnostic, HAS_VALUE)
+        alert(message)
+        add('conditional', GroupingIdentifier=test, WFControlFlowMode=1)
+        notify(message)
+        end(test)
+        add('exit')
+
+    testing('1/4 • Membuka file akses di folder Shortcuts. Tes tidak mengunggah foto.')
     saved = add('documentpicker.open', WFGetFilePath=filename, WFFileErrorIfNotFound=False)
     missing = condition(saved, NO_VALUE)
-    notify('Buka menu Backup di MyCloud lalu tekan Hubungkan iPhone.')
-    add('exit')
+    stop('A1 • File akses tidak ditemukan. Periksa iCloud Drive → Shortcuts atau hubungkan ulang.')
     end(missing)
-    auth = add('gettext', WFTextActionText=text(saved))
-    add('nothing')
+    content = add('detect.text', WFInput=ref(saved))
+    credential = match(content, r'Bearer mc1\.[0-9a-f]{32}\.[0-9a-f]{64}')
+    invalid = condition(credential, NO_VALUE)
+    stop('A2 • Isi file akses tidak terbaca. Hubungkan ulang dari MyCloud.')
+    end(invalid)
+    auth = add('gettext', WFTextActionText=text(credential))
+    testing('2/4 • File akses terbaca. Memeriksa koneksi dan izin unggah di MyCloud.')
+
     def request(**params):
         return add('downloadurl', WFURL=target, WFHTTPMethod='POST', ShowHeaders=True,
                    WFHTTPHeaders=fields(Authorization=auth), WFHTTPBodyType='JSON',
@@ -106,11 +133,10 @@ def workflow(origin):
         return add('getvalueforkey', WFInput=ref(response), WFDictionaryKey=key,
                    WFGetDictionaryValueType='Value')
 
-    def require(response, pattern):
+    def require(response, pattern, message):
         state = get(response, 'state')
         error = condition(match(state, pattern), NO_VALUE)
-        notify('Pemeriksaan terhenti. Jalankan lagi untuk melanjutkan.')
-        add('exit')
+        stop(message)
         end(error)
         return state
 
@@ -118,14 +144,33 @@ def workflow(origin):
         dict(Property='Media Type', Operator=4, Removable=True,
              Values=dict(Unit=4, Enumeration=serial('WFStringSubstitutableState','Image'))),
     ]
-    photos = add('filter.photos', WFContentItemSortProperty='Date Taken',
-                 WFContentItemSortOrder='Oldest First', WFContentItemLimitEnabled=False,
-                 WFContentItemFilter=serial('WFContentPredicateTableTemplate',
-                     dict(WFActionParameterFilterPrefix=1, WFContentPredicateBoundedDate=False,
-                          WFActionParameterFilterTemplates=filters)))
+    def find(limit):
+        add('nothing')
+        return add('filter.photos', WFContentItemSortProperty='Date Taken',
+                   WFContentItemSortOrder='Oldest First', WFContentItemLimitEnabled=True,
+                   WFContentItemLimitNumber=limit,
+                   WFContentItemFilter=serial('WFContentPredicateTableTemplate',
+                       dict(WFActionParameterFilterPrefix=1, WFContentPredicateBoundedDate=False,
+                            WFActionParameterFilterTemplates=filters)))
+
+    begin = request(action='begin')
+    require(begin, '^authorized$', 'A3 • Server belum menerima akses. Cek koneksi atau hubungkan ulang.')
+    test = condition(diagnostic, HAS_VALUE)
+    alert('3/4 • Koneksi berhasil. Memeriksa izin baca satu foto tanpa mengunggahnya.')
+    sample = find(1)
+    no_photo = condition(sample, NO_VALUE)
+    stop('A4 • Foto tidak ditemukan. Periksa izin Foto untuk Pintasan.')
+    end(no_photo)
+    add('image.resize', WFImage=ref(sample), WFImageResizeWidth=64)
+    alert('4/4 • Izin dan pembacaan foto berhasil. Buka MyCloud dan jalankan backup.')
+    add('exit')
+    end(test)
+
+    limit = get(begin, 'limit')
+    photos = find(ref(limit))
     total = add('count', WFCountType='Items', Input=ref(photos))
-    plan = request(action='plan', total=total)
-    state = require(plan, '^(ready|caughtup)$')
+    plan = request(action='plan', total=total, limit=limit)
+    state = require(plan, '^(ready|caughtup)$', 'B1 • Daftar foto gagal diproses. Lihat status di MyCloud.')
     caught_up = condition(match(state, '^caughtup$'), HAS_VALUE)
     notify('Tidak ada foto baru dalam antrean. Lihat foto yang dilewati di MyCloud.')
     add('exit')
@@ -151,7 +196,7 @@ def workflow(origin):
     raw = add('base64encode', WFEncodeMode='Decode', WFInput=ref(data))
     digest = add('hash', WFHashType='SHA256', WFInput=ref(raw))
     check = request(action='check', batch=batch, index=index, sha256=digest)
-    state = require(check, '^(upload|duplicate)$')
+    state = require(check, '^(upload|duplicate)$', 'B2 • Cek duplikat gagal. Lihat status di MyCloud.')
     needed = condition(match(state, '^upload$'), HAS_VALUE)
     small = add('image.resize', WFImage=ref(photo), WFImageResizeWidth=320)
     jpg = add('image.convert', WFInput=ref(small), WFImageFormat='JPEG',
@@ -162,12 +207,12 @@ def workflow(origin):
                        part=dict(Type='Variable', VariableName='Repeat Index 2'), count=count,
                        name=name, date=date, sha256=digest, preview=preview, encoding='raw',
                        batch=batch, index=index)
-    require(response, '^(partial|done|duplicate)$')
+    require(response, '^(partial|done|duplicate)$', 'B3 • Pengiriman gagal. Lihat status di MyCloud.')
     end(inner, 'repeat.each')
     end(needed)
     add('conditional', GroupingIdentifier=fits, WFControlFlowMode=1)
     skipped = request(action='oversize', batch=batch, index=index, name=name, count=count)
-    require(skipped, '^skipped$')
+    require(skipped, '^skipped$', 'B4 • Gagal mencatat foto besar. Lihat status di MyCloud.')
     end(fits)
     end(outer, 'repeat.each')
     notify('Sesi selesai. Lihat progres di MyCloud atau jalankan kembali untuk melanjutkan.')

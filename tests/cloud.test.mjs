@@ -373,3 +373,38 @@ test('oldest first: resume without resending duplicates and stop at page boundar
   assert.equal((await plan(22)).first,1)
   assert.ok(data.has('media/photos/2001/01/'+id+'.jpg'))
 })
+
+test('iPhone diagnostics, partial uploads and failed attempts do not advance or expose private data',async()=>{
+  const {api,headers}=await pairPhone()
+  const send=input=>api('backup','POST',input,{...headers,'content-type':'application/json'})
+  const status=async()=>(await api('backup/status')).json()
+  assert.deepEqual(await (await send({action:'begin'})).json(),{state:'authorized',limit:21})
+  assert.equal((await status()).progress,null)
+  assert.equal((await status()).activity.stage,'authorized')
+  const {batch}=await (await send({action:'plan',total:'21',limit:'21'})).json()
+  assert.equal((await status()).progress.more,true)
+  assert.equal((await status()).activity.stage,'ready')
+  const payload={encoding:'raw',sha256:hash(jpeg),batch,index:1,part:1,count:1,
+    date:'2026-01-02 03:04:05',name:'private.jpg',data:jpeg.toString('base64')}
+  await send({action:'check',batch,index:1,sha256:payload.sha256})
+  assert.equal((await status()).activity.stage,'upload')
+  await send({...payload,count:2,data:'a'.repeat(2097152)})
+  assert.equal((await status()).activity.stage,'partial')
+  const error=await send({...payload,data:'bad-data'})
+  assert.equal((await error.json()).state,'error')
+  const failed=await status()
+  assert.equal(failed.activity.stage,'receive')
+  assert.equal(failed.activity.status,422)
+  assert.equal(failed.progress.processed,0)
+  for(const value of [headers.authorization,batch,payload.sha256,payload.name,'bad-data'])
+    assert.ok(!JSON.stringify(failed.activity).includes(value))
+  assert.equal((await send(payload)).status,200)
+  assert.equal((await status()).activity.stage,'done')
+  assert.equal((await (await send({action:'begin'})).json()).limit,22)
+  assert.equal((await send({action:'plan',total:'0',limit:'22'})).status,409)
+  assert.equal((await status()).progress.processed,1)
+  for(const total of ['3.628','3,628','3 628']){
+    assert.equal((await send({action:'plan',total})).status,200)
+    assert.equal((await status()).progress.total,3628)
+  }
+})

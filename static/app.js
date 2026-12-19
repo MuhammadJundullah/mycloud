@@ -153,13 +153,37 @@ function galleryApp(){
         if(!loaded){
           $('deviceStatus').textContent='Tidak tersedia'
           $('tokenHint').textContent='Perbarui status untuk mencoba lagi'
-          $('scanStatus').hidden=true
+          $('phoneLog').hidden=$('scanStatus').hidden=true
           $('backupLast').textContent='Status belum tersedia'
           $('backupTime').textContent=''
         }
         report(e.message,true)
       }
       finally{busy=false;controls()}
+    }
+    function renderActivity(info){
+      const el=$('phoneLog')
+      el.hidden=!info.paired
+      if(el.hidden)return
+      const event=info.activity||{}
+      const steps={
+        authorized:'Izin unggah iPhone diterima. Jika tes berhenti di 3/4, periksa akses Foto dan ketersediaan foto di iCloud.',
+        ready:'Antrean dibuat. Menunggu pemeriksaan SHA-256 dari iPhone.',
+        upload:'Pemeriksaan duplikat selesai. Menunggu data foto dari iPhone.',
+        partial:'Bagian '+event.part+' dari '+event.count+' diterima. Foto belum terverifikasi.',
+        done:'Foto terakhir tersimpan dan terverifikasi.',
+        duplicate:'Foto sudah ada di bucket. Pengiriman ulang dilewati.',
+        skipped:'Foto melebihi 18 MiB. Unggah lewat galeri web.',
+        caughtup:'Semua foto yang dapat dibaca sudah diperiksa.'
+      }
+      const labels={request:'Membaca permintaan',begin:'Memeriksa akses',plan:'Membuat antrean',
+        check:'Memeriksa duplikat',oversize:'Mencatat foto besar',receive:'Menerima foto',
+        store:'Menyimpan foto',progress:'Menyimpan progres'}
+      el.classList.toggle('error',!!event.status)
+      $('phoneStep').textContent=event.status?(labels[event.stage]||'Backup')+' · HTTP '+event.status:'Aktivitas Pintasan'
+      $('phoneMessage').textContent=event.detail||steps[event.stage]||
+        'Belum ada tahap backup yang tercatat. Pasang versi terbaru dan tekan Tes Pintasan untuk memeriksa file akses, koneksi, dan izin Foto.'
+      $('phoneTime').textContent=event.at?when(event.at):''
     }
     async function refresh(){
       loaded=false
@@ -174,7 +198,8 @@ function galleryApp(){
       created=info.created
       $('deviceStatus').textContent=paired?'Terhubung':active?'Akses manual':'Belum aktif'
       $('deviceStatus').classList.toggle('ready',paired)
-      $('runShortcut').hidden=!paired||!hostMatches
+      $('testShortcut').hidden=$('runShortcut').hidden=!paired||!hostMatches
+      renderActivity(info)
       $('connectPhone').textContent=paired?'Hubungkan ulang':'Hubungkan iPhone'
       $('connectPhone').classList.toggle('primary',!paired)
       $('runShortcut').classList.toggle('primary',paired)
@@ -185,7 +210,8 @@ function galleryApp(){
       $('scanStatus').hidden=!scan
       if(scan){
         const {processed,total,duplicates,skipped,lastSkipped}=scan
-        $('scanLabel').textContent=processed+' dari '+total+' foto diperiksa'
+        $('scanLabel').textContent=scan.more?processed+' foto diperiksa · masih ada foto berikutnya':processed+' dari '+total+' foto diperiksa'
+        $('scanProgress').hidden=!!scan.more
         $('scanProgress').max=total||1
         $('scanProgress').value=processed
         const next=processed<total?'Berikutnya foto ke-'+(processed+1)+'.':'Antrean selesai.'

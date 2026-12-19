@@ -46,17 +46,26 @@ Untuk menguji rute lengkap di komputer dengan Netlify CLI, gunakan `npx netlify 
 
 ### Di iPhone
 
-1. Buka MyCloud di Safari, masuk, lalu pilih **Backup → Pasang Pintasan**. Ketuk file di Unduhan Safari dan pilih **Tambah Pintasan**. Untuk memperbarui versi dua hari terakhir, pilih **Ganti** dan pertahankan nama **Backup MyCloud**. Jika akses lama masih aktif dan file akses tetap ada, langsung jalankan backup.
-2. Kembali ke Safari lalu pilih **Hubungkan iPhone**. Bila Safari tidak berpindah otomatis, tekan **Buka Pintasan untuk menyelesaikan**. [Skema URL Apple](https://support.apple.com/guide/shortcuts/apd624386f42/ios) mengirim kode satu kali ke Pintasan lokal. Kode berlaku lima menit. Penggunaan kode baru yang berhasil mengganti akses perangkat lama.
-3. Izinkan penyimpanan file akses di folder Shortcuts. File ini dapat tersinkron lewat iCloud Drive. Jangan membagikannya. Kembali ke situs, tekan **Jalankan backup**, izinkan akses Foto dan koneksi ke domain sendiri, lalu periksa galeri. Untuk menghentikan akses, pilih **Putuskan akses**.
+1. Buka MyCloud di Safari, masuk, lalu pilih **Backup → Pasang Pintasan**. Ketuk file di Unduhan Safari dan pilih **Tambah Pintasan**. Jika sudah ada versi lama, pilih **Ganti** dan pertahankan nama **Backup MyCloud**. Jika status di situs sudah **Terhubung**, lanjut ke langkah 3.
+2. Kembali ke Safari lalu pilih **Hubungkan iPhone**. Bila Safari tidak berpindah otomatis, tekan **Buka Pintasan untuk menyelesaikan**. [Skema URL Apple](https://support.apple.com/guide/shortcuts/apd624386f42/ios) mengirim kode satu kali ke Pintasan lokal. Kode berlaku lima menit. Izinkan penyimpanan file akses di folder Shortcuts. File ini dapat tersinkron lewat iCloud Drive. Jangan membagikannya.
+3. Di halaman **Backup**, tekan **Tes Pintasan**. Ikuti petunjuk hingga **4/4**. Tes membaca satu foto di iPhone tanpa mengunggahnya atau memajukan antrean. Lalu tekan **Jalankan backup** dan periksa galeri. Untuk menghentikan akses, pilih **Putuskan akses**.
 4. Di Pintasan pilih **Otomasi → + → Pengisi Daya → Tersambung → Jalankan Segera → Backup MyCloud**. Uji dengan mencolokkan pengisi daya. iOS dapat menghentikan pekerjaan lama saat terkunci.
-5. Beri akses penuh ke Foto jika ingin memeriksa seluruh koleksi. Pintasan mengurutkan foto berdasarkan tanggal pengambilan dari yang terlama dan memeriksa hingga 20 foto per sesi. Tekan **Lanjutkan backup** untuk sesi berikutnya atau tunggu pemicu charger. Setelah selesai, sesi baru memeriksa foto yang ditambahkan di ujung urutan.
+5. Beri akses penuh ke Foto jika ingin memeriksa seluruh koleksi. Pintasan meminta 21 foto terlama pada sesi pertama, memproses hingga 20 foto dan memakai satu foto tambahan untuk mengetahui apakah antrean masih berlanjut. Batas pencarian bertambah mengikuti posisi terakhir. Tekan **Lanjutkan backup** untuk sesi berikutnya atau tunggu pemicu charger.
 6. Server menyimpan posisi per perangkat di bucket dan memeriksa SHA-256 sebelum transfer. Foto identik yang sudah tersimpan dilewati. Upload gagal tidak memajukan posisi. Foto di atas 18 MiB dicatat sebagai dilewati. Gunakan web untuk file itu, video, dan komponen Live Photo.
-7. Posisi mengikuti urutan galeri. Jika jumlah foto berkurang, pemeriksaan dimulai ulang otomatis. Jika foto lama ditambahkan, tanggal diubah, izin berubah atau foto dengan tanggal yang sama bergeser, gunakan **Periksa ulang** untuk memindai dari awal. Cadangan yang ada tidak dihapus. Menghubungkan ulang perangkat juga memulai pemindaian baru.
+7. Posisi mengikuti urutan galeri. Jika jumlah foto yang terlihat lebih kecil dari posisi terakhir, Pintasan berhenti. Periksa izin Foto. Jika koleksi atau urutannya berubah, gunakan **Periksa ulang** untuk memindai dari awal. Cadangan yang ada tidak dihapus. Menghubungkan ulang perangkat juga memulai pemindaian baru dan mengganti akses perangkat lama.
+
+### Jika Pintasan berhenti
+
+Catat angka terakhir atau kode galat, lalu segarkan halaman **Backup** untuk melihat aktivitas terakhir yang diterima server. Jangan bagikan token atau file akses.
+
+- **1/4 atau A1–A2** — Periksa file akses di iCloud Drive → Shortcuts. Jika hilang atau tidak terbaca, pilih **Hubungkan ulang**.
+- **2/4 atau A3** — Periksa koneksi iPhone ke MyCloud dan izin akses jaringan. Jika akses sudah dicabut, hubungkan ulang.
+- **3/4 atau A4** — Periksa izin Foto dan pastikan foto terlama dapat dibuka di iPhone.
+- **B1–B4** — Lihat pesan di halaman **Backup** untuk mengetahui apakah proses berhenti saat membuat antrean, memeriksa duplikat, mengirim data, atau mencatat foto besar.
 
 ### Alternatif manual
 
-Buka **Pengaturan manual dan panduan lanjutan** di halaman Backup untuk membuat Pintasan sendiri. Tes koneksi melakukan pemeriksaan token serta baca/tulis objek uji di bucket.
+Buka **Pengaturan manual dan panduan lanjutan** di halaman Backup untuk membuat Pintasan sendiri. **Tes server** memeriksa token serta baca/tulis objek uji di bucket. Gunakan **Tes Pintasan** dengan templat terbaru untuk memeriksa iPhone.
 
 - Salin URL dan nilai lengkap header Authorization ke [Get Contents of URL](https://support.apple.com/en-tm/guide/shortcuts/apd58d46713f/ios). Gunakan POST Form dengan file asli pada kolom file. Jangan memasukkan kredensial S3 atau SESSION_SECRET ke Pintasan. Upload langsung dibatasi 4 MiB per file. Mode potongan dengan Base64 dibatasi 18 MiB dan tetap tunduk pada batas waktu fungsi.
 - [Pilih koleksi](https://support.apple.com/en-lamr/guide/shortcuts/apdbdab3433f/ios) dan [atur otomatisasi](https://support.apple.com/guide/shortcuts/add-automations-apdfbdbd7123/ios) di iPhone. Tidak ada akses otomatis ke galeri dari website. Periksa hasil secara berkala. Pintasan manual tanpa pengecekan awal memakai bandwidth walaupun duplikat tidak disimpan lagi.

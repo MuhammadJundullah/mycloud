@@ -7,6 +7,7 @@ import {queue,progress,reset} from './queue.mjs'
 
 const settings='metadata/shortcuts/device.json'
 const lastKey='metadata/shortcuts/latest.json'
+const eventKey=nonce=>'metadata/shortcuts/event-'+nonce+'.json'
 const random=()=>randomBytes(16).toString('hex')
 const token=(key,nonce)=>'mc1.'+nonce+'.'+mac(key,'shortcuts-upload:'+nonce).toString('hex')
 const mib=1024**2
@@ -35,11 +36,16 @@ export async function manageBackup(s,key,path,method){
   const head=issuing?await s.head(settings):null
   const device=await s.json(settings)
   if(path==='/api/backup/status' && method==='GET'){
-    return {active:!!device?.nonce,paired:!!device?.paired,created:device?.created,last:await s.json(lastKey)||null,
-      progress:await progress(s,device?.nonce)}
+    const [last,scan,event]=await Promise.all([s.json(lastKey),progress(s,device?.nonce),
+      device?.nonce?s.json(eventKey(device.nonce)):null])
+    const activity=event && (!scan?.activity || event.at>scan.activity.at)?event:scan?.activity
+    if(scan)delete scan.activity
+    return {active:!!device?.nonce,paired:!!device?.paired,created:device?.created,last:last||null,
+      progress:scan,activity:activity||null}
   }
   if(path==='/api/backup/reset' && method==='POST'){
     await reset(s,device?.nonce)
+    if(device?.nonce)await s.remove(eventKey(device.nonce))
     return {ok:true}
   }
   if(issuing){
@@ -176,11 +182,30 @@ export async function deviceBackup(s,nonce,req,limit,test){
     }finally{await s.remove(probe)}
     return {ok:true}
   }
+  // Record only safe stage names and application errors, never the request,
+  // Authorization header, image data or upstream exception text.
+  const trace={stage:'request'}
+  const record=event=>s.save(eventKey(nonce),{...event,at:new Date().toISOString()}).catch(()=>{})
+  try{
+    const result=await processBackup(s,nonce,req,limit,trace)
+    if(result.state==='authorized')await record({stage:'authorized'})
+    if(result.state==='partial')await record({stage:'partial',part:result.part,count:result.count})
+    return result
+  }catch(error){
+    const known=Number.isInteger(error.status) && error.status>=400 && error.status<=599
+    await record({stage:trace.stage,status:known?error.status:502,
+      detail:known?error.message:'Penyimpanan tidak merespons. Periksa koneksi dan ulangi.'})
+    throw error
+  }
+}
+
+async function processBackup(s,nonce,req,limit,trace){
   let form,advance
-  if(req.headers.get('content-type')?.split(';')[0]==='application/json'){
+  if(req.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase()==='application/json'){
     let input
     try{input=await req.json()}catch{fail(400,'Data Pintasan tidak valid.')}
     if(input?.action || input?.batch || input?.encoding==='raw'){
+      trace.stage=['begin','plan','check','oversize'].includes(input.action)?input.action:'receive'
       const step=await queue(s,nonce,input)
       if(step.state)return step
       advance=step.advance
@@ -195,12 +220,16 @@ export async function deviceBackup(s,nonce,req,limit,test){
   }else{
     try{form=await req.formData()}catch{fail(400,'Pilih Request Body berupa Form.')}
   }
+  trace.stage='receive'
   const input=await receive(s,form,nonce,limit)
   if(input.pending)return {state:'partial',part:input.part,count:input.count}
+  trace.stage='store'
   const result=await store(s,form,input,limit)
   if(input.previous)await Promise.all(input.previous.map(k=>s.remove(k)))
+  trace.stage='progress'
   const last={...result,at:new Date().toISOString()}
   await s.save(lastKey,last)
   if(advance)await advance(result.state)
+  else await s.remove(eventKey(nonce)).catch(()=>{})
   return {state:result.state,at:last.at}
 }

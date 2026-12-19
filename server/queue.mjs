@@ -10,8 +10,8 @@ export async function progress(s,nonce){
   if(!nonce)return null
   const row=await s.json(path(nonce))
   if(!row)return null
-  const {processed,duplicates,skipped,total,lastSkipped}=row
-  return {processed,duplicates,skipped,total,lastSkipped}
+  const {processed,duplicates,skipped,total,lastSkipped,activity,more}=row
+  return {processed,duplicates,skipped,total,lastSkipped,activity,more}
 }
 
 export async function reset(s,nonce){
@@ -26,17 +26,28 @@ export async function queue(s,nonce,input){
   const tag=head?.headers.get('etag')
   if(head && !tag)fail(502,'Progres tidak bisa diperbarui tanpa ETag.')
   const current=await s.json(key)
-  const save=next=>s.save(key,next,tag?{'if-match':tag}:{'if-none-match':'*'})
+  const save=(next,stage)=>s.save(key,{...next,activity:{stage,at:new Date().toISOString()}},
+    tag?{'if-match':tag}:{'if-none-match':'*'})
 
+  if(input.action==='begin'){
+    // One extra photo tells us if the list continues beyond this page.
+    return {state:'authorized',limit:(current?.processed||0)+pageSize+1}
+  }
   if(input.action==='plan'){
-    const total=Number(input.total)
-    if(!Number.isSafeInteger(total)||total<0)fail(422,'Jumlah foto tidak valid.')
-    // Deletions or a reduced Photos permission can shift every following index.
-    const row=!current || total<current.total?empty():current
+    const total=photoCount(input.total)
+    const bounded=input.limit!==undefined
+    const cap=bounded?photoCount(input.limit):null
+    if(bounded && cap!==(current?.processed||0)+pageSize+1)
+      fail(409,'Batas foto berubah. Jalankan ulang Pintasan.')
+    if(bounded && total<(current?.processed||0))
+      fail(409,'Foto yang bisa dibaca berkurang. Cek izin Foto sebelum memilih Periksa ulang.')
+    const more=bounded && total===cap
+    const row=!current || (!bounded && total<current.total)?empty():current
     const first=row.processed+1,last=Math.min(total,row.processed+pageSize)
     const batch=randomBytes(16).toString('hex')
-    await save({...row,total,first,last,batch})
-    return {state:first>last?'caughtup':'ready',first,last,batch}
+    const state=first>last?'caughtup':'ready'
+    await save({...row,total,first,last,batch,more:more||undefined},state)
+    return {state,first,last,batch}
   }
 
   const index=Number(input.index)
@@ -50,7 +61,7 @@ export async function queue(s,nonce,input){
       next.skipped++
       next.lastSkipped=String(input.name||'Foto tanpa nama').slice(0,255)
     }
-    await save(next)
+    await save(next,state)
     return {state}
   }
   if(input.action==='oversize'){
@@ -61,7 +72,10 @@ export async function queue(s,nonce,input){
   if(!uidPattern.test(id))fail(422,'SHA-256 tidak valid.')
   if(input.action==='check'){
     const stored=await s.json(meta(id))
-    if(!stored)return {state:'upload'}
+    if(!stored){
+      await save(current,'upload')
+      return {state:'upload'}
+    }
     const row=validate(stored)
     const object=await s.head(original(row))
     if(row.id!==id || !object || Number(object.headers.get('content-length'))!==row.size)
@@ -70,4 +84,13 @@ export async function queue(s,nonce,input){
   }
   if(input.encoding!=='raw')fail(422,'Format antrean tidak valid.')
   return {advance}
+}
+
+// Shortcuts may format the result of Count using the iPhone's locale.
+function photoCount(value){
+  const text=String(value).trim()
+  const total=/^[1-9]\d{0,2}([., \u00a0\u202f])\d{3}(?:\1\d{3})*$/.test(text)
+    ?Number(text.replace(/\D/g,'')):/^\d+$/.test(text)?Number(text):NaN
+  if(!Number.isSafeInteger(total)||total<0)fail(422,'Jumlah foto tidak valid.')
+  return total
 }

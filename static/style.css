@@ -153,3 +153,8 @@ nav button{padding:6px 2px;font-size:clamp(9px,2.8vw,11px)}
 #backup #pairHint{color:var(--blue);margin-top:12px}
 #deviceStatus.ready{color:#7be2b0}
 #manualSetup>summary{color:var(--muted)}
+#phoneLog{border-left:3px solid var(--blue);padding:4px 14px;margin:16px 0 24px}
+#phoneLog.error{border-color:#ff8585}
+#phoneLog p{font-size:14px;margin:3px 0}
+#phoneLog.error strong{color:#ffa4a4}
+#backup #testShortcut{margin-bottom:10px}
