@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="id"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#101114">
+<title>MyCloud</title>
+<link rel="manifest" href="/static/manifest.json">
+<link rel="apple-touch-icon" href="/static/icons/icon.png">
+<link rel="icon" href="/static/icons/logo.svg">
+<link rel="stylesheet" href="/static/style.css">
+<script defer src="/static/app.js"></script>
+</head>
+<body>
+<aside>
+<strong class="brand"><img src="/static/icons/logo.svg" width="35" alt="">MyCloud</strong>
+<nav>
+<button data-kind="all" class="active" data-icon="grid">Semua media</button>
+<button data-kind="photo" data-icon="photo">Foto</button>
+<button data-kind="video" data-icon="video">Video</button>
+<button data-kind="storage" data-icon="disk">Penyimpanan</button>
+</nav>
+<div class="usage"><small id="usage">Memeriksa kapasitas…</small><progress max="100" value="0"></progress></div>
+<button id="logout" data-icon="exit">Keluar</button>
+</aside>
+<main>
+<header><div class="search" data-icon="search"><input type="search" id="search" placeholder="Cari nama file" aria-label="Cari nama file"></div>
+<button id="queueBtn" data-icon="upload" hidden>Antrean</button>
+<button id="mobileExit" data-icon="exit" aria-label="Keluar"></button></header>
+<section id="gallery">
+<div class="bar"><h1 id="title">Semua media</h1>
+<select id="sort" aria-label="Urutan"><option>Terbaru</option><option>Terlama</option></select>
+<button id="select" data-icon="check">Pilih</button></div>
+<div class="bar selection" hidden><span id="count"></span><button id="delete" class="danger" data-icon="trash">Hapus</button></div>
+<div id="groups"></div><div id="more"></div>
+<div id="empty" hidden><span data-icon="photo"></span><h2></h2><p></p><button class="primary" id="action"></button></div>
+</section>
+<section id="dashboard" hidden>
+<h1>Penyimpanan</h1><p id="status"></p>
+<h2 id="capacity"></h2><progress max="100" value="0"></progress><p id="remaining"></p>
+<div class="line" data-icon="photo"><span id="photos"></span><b id="photoBytes"></b></div>
+<div class="line" data-icon="video"><span id="videos"></span><b id="videoBytes"></b></div>
+<p>Hanya data yang dapat dibaca aplikasi dalam prefiks bucket ini yang dihitung, termasuk thumbnail dan metadata.</p>
+<button id="refresh" data-icon="refresh">Periksa koneksi</button>
+</section>
+<input type="file" multiple accept="image/*,video/*,.heic,.heif,.mov,.mkv" hidden id="picker">
+<button class="primary" id="upload" data-icon="plus">Unggah</button>
+</main>
+<div id="drop" hidden>Lepaskan untuk mengunggah</div>
+<dialog id="queue"><div class="bar"><h2>Antrean unggahan</h2><button data-close data-icon="close" aria-label="Tutup"></button></div>
+<p id="summary"></p><progress value="0" max="100"></progress><div id="jobs"></div><button id="clear">Bersihkan yang selesai</button></dialog>
+<dialog id="viewer"><div class="bar"><button data-close data-icon="close" aria-label="Tutup"></button>
+<a id="download" data-icon="download" aria-label="Unduh asli" title="Unduh asli"></a>
+<button id="zoom" data-icon="zoom" aria-label="Perbesar atau perkecil"></button>
+<button id="erase" data-icon="trash" aria-label="Hapus"></button></div>
+<div id="stage"></div>
+<button id="prev" data-icon="left" aria-label="Sebelumnya"></button>
+<button id="next" data-icon="right" aria-label="Berikutnya"></button>
+<footer><b id="filename"></b><small id="info"></small><a id="fallback" hidden>Pratinjau terbatas. Unduh file asli</a></footer>
+</dialog>
+<div id="toast" role="status" hidden></div>
+</body></html>
