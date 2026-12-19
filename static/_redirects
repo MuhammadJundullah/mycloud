@@ -1,0 +1,4 @@
+/static/style.css      /style.css      200
+/static/app.js         /app.js         200
+/static/manifest.json  /manifest.json  200
+/static/icons/*        /icons/:splat   200
