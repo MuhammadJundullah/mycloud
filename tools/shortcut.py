@@ -9,6 +9,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT = 'https://mycloud-sayid.netlify.app'
 
+# WorkflowKit condition codes. 'contains' (99) requires a separate comparison.
+HAS_VALUE = 100
+NO_VALUE = 101
+LESS_THAN = 0
+
 
 def uid():
     return str(uuid.uuid4()).upper()
@@ -45,7 +50,7 @@ def workflow(origin):
                             WFWorkflowActionParameters=params))
         return dict(Type='ActionOutput', OutputUUID=identifier)
 
-    def condition(value, op=99, **params):
+    def condition(value, op, **params):
         group = uid()
         add('conditional', GroupingIdentifier=group, WFControlFlowMode=0,
             WFInput=dict(Type='Variable', Variable=ref(value)), WFCondition=op, **params)
@@ -70,11 +75,11 @@ def workflow(origin):
 
     # Pairing passes a short-lived challenge as Shortcut Input. Never put a token in the workflow.
     code = add('gettext', WFTextActionText=text(dict(Type='ExtensionInput')))
-    pairing = condition(code)
+    pairing = condition(code, HAS_VALUE)
     reply = add('downloadurl', WFURL=target+'/claim', WFHTTPMethod='POST',
                 WFHTTPBodyType='File', WFRequestVariable=ref(code))
     valid = match(reply, r'^Bearer mc1\.[0-9a-f]{32}\.[0-9a-f]{64}$')
-    ok = condition(valid)
+    ok = condition(valid, HAS_VALUE)
     credential = add('gettext', WFTextActionText=text(valid))
     add('documentpicker.save', WFInput=ref(credential), WFAskWhereToSave=False,
         WFFileDestinationPath=filename, WFSaveFileOverwrite=True)
@@ -86,7 +91,7 @@ def workflow(origin):
     end(pairing)
 
     saved = add('documentpicker.open', WFGetFilePath=filename, WFFileErrorIfNotFound=False)
-    missing = condition(saved, 100)
+    missing = condition(saved, NO_VALUE)
     notify('Buka menu Backup di MyCloud lalu tekan Hubungkan iPhone.')
     add('exit')
     end(missing)
@@ -103,7 +108,7 @@ def workflow(origin):
 
     def require(response, pattern):
         state = get(response, 'state')
-        error = condition(match(state, pattern), 100)
+        error = condition(match(state, pattern), NO_VALUE)
         notify('Pemeriksaan terhenti. Jalankan lagi untuk melanjutkan.')
         add('exit')
         end(error)
@@ -121,7 +126,7 @@ def workflow(origin):
     total = add('count', WFCountType='Items', Input=ref(photos))
     plan = request(action='plan', total=total)
     state = require(plan, '^(ready|caughtup)$')
-    caught_up = condition(match(state, '^caughtup$'))
+    caught_up = condition(match(state, '^caughtup$'), HAS_VALUE)
     notify('Tidak ada foto baru dalam antrean. Lihat foto yang dilewati di MyCloud.')
     add('exit')
     end(caught_up)
@@ -141,13 +146,13 @@ def workflow(origin):
     data = encode(photo)
     parts = match(data, '.{1,2097152}')
     count = add('count', WFCountType='Items', Input=ref(parts))
-    fits = condition(count, 0, WFNumberValue=13)
+    fits = condition(count, LESS_THAN, WFNumberValue=13)
     # Hash the exact bytes represented by the chunks, including EXIF.
     raw = add('base64encode', WFEncodeMode='Decode', WFInput=ref(data))
     digest = add('hash', WFHashType='SHA256', WFInput=ref(raw))
     check = request(action='check', batch=batch, index=index, sha256=digest)
     state = require(check, '^(upload|duplicate)$')
-    needed = condition(match(state, '^upload$'))
+    needed = condition(match(state, '^upload$'), HAS_VALUE)
     small = add('image.resize', WFImage=ref(photo), WFImageResizeWidth=320)
     jpg = add('image.convert', WFInput=ref(small), WFImageFormat='JPEG',
               WFImageCompressionQuality=0.7, WFImagePreserveMetadata=False)
