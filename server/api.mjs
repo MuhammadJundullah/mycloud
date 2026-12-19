@@ -1,19 +1,11 @@
-import {randomBytes,timingSafeEqual} from 'node:crypto'
-import {bucket,fail,hash,mac} from './s3.mjs'
+import {randomBytes} from 'node:crypto'
+import {bucket,fail,mac} from './s3.mjs'
 import {gallery,media} from './library.mjs'
+import {manageBackup,deviceBackup,checkToken} from './backup.mjs'
 import {start,upload} from './uploads.mjs'
 
-const safeEqual=(a,b)=>timingSafeEqual(Buffer.from(hash(a)),Buffer.from(hash(b)))
-const secureHeaders={'cache-control':'private, no-store','referrer-policy':'no-referrer','x-content-type-options':'nosniff'}
-function sessionKey(env) {
-  if (!env.APP_USERNAME || !env.APP_PASSWORD || (env.SESSION_SECRET||'').length<32)
-    fail(503,'Atur APP_USERNAME, APP_PASSWORD dan SESSION_SECRET (minimal 32 karakter) di Netlify.')
-  return mac(env.SESSION_SECRET,JSON.stringify([env.APP_USERNAME,env.APP_PASSWORD]))
-}
-function auth(req,key){
-  const cookie=req.headers.get('cookie')?.match(/(?:^|;\s*)__Host-cloud=(\d+\.[a-f0-9]{32})\.([a-f0-9]{64})(?:;|$)/)
-  return cookie && Number(cookie[1].split('.')[0])>Date.now() && safeEqual(cookie[2],mac(key,cookie[1]).toString('hex'))
-}
+import {safeEqual,sessionKey,auth,privateHandler} from './session.mjs'
+
 function cookie(value,seconds){
   return Response.json({ok:true},{headers:{'set-cookie':'__Host-cloud='+value+'; Max-Age='+seconds+'; Path=/; HttpOnly; Secure; SameSite=Strict'}})
 }
@@ -25,6 +17,13 @@ export function makeHandler(env,storage) {
   async function route(req){
     const {pathname:path,searchParams:params,origin}=new URL(req.url)
     const method=req.method
+    const limit=Number(env.STORAGE_LIMIT_GB||100)*1e9
+    if(!Number.isSafeInteger(limit)||limit<=0)fail(503,'Batas penyimpanan tidak valid.')
+    if(method==='POST' && (path==='/api/backup'||path==='/api/backup/test')){
+      const nonce=checkToken(req,sessionKey(env))
+      storage??=bucket(env)
+      return Response.json(await deviceBackup(storage,nonce,req,limit,path.endsWith('/test')))
+    }
     if(method!=='GET' && (req.headers.get('x-mycloud')!=='1' ||
         (req.headers.has('origin') && req.headers.get('origin')!==origin))) fail(403,'Permintaan ditolak.')
     const key=sessionKey(env)
@@ -40,9 +39,8 @@ export function makeHandler(env,storage) {
     if(path==='/api/session' && method==='GET')return Response.json({signedIn})
     if(!signedIn)fail(401,'Silakan masuk kembali.')
     if(path==='/api/logout' && method==='POST')return cookie('',0)
-    const limit=Number(env.STORAGE_LIMIT_GB||100)*1e9
-    if(!Number.isSafeInteger(limit)||limit<=0)fail(503,'Batas penyimpanan tidak valid.')
     storage??=bucket(env)
+    if(path.startsWith('/api/backup/'))return Response.json(await manageBackup(storage,key,path,method))
     if(path==='/api/status' && method==='GET'){
       await storage.list(true)
       return Response.json({connected:true})
@@ -56,15 +54,5 @@ export function makeHandler(env,storage) {
       return Response.json(await upload(storage,job[1],req,params))
     fail(404,'Rute tidak ditemukan.')
   }
-  return async req=>{
-    try {
-      const response=await route(req)
-      for(const [k,v] of Object.entries(secureHeaders))response.headers.set(k,v)
-      return response
-    }catch(e){
-      const known=Number.isInteger(e.status) && e.status>=400 && e.status<=599
-      return Response.json({detail:known?e.message:'Operasi gagal. Periksa koneksi S3 atau coba lagi.'},
-        {status:known?e.status:502,headers:secureHeaders})
-    }
-  }
+  return privateHandler(route)
 }

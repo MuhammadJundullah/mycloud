@@ -17,6 +17,7 @@
 <button data-kind="photo" data-icon="photo">Foto</button>
 <button data-kind="video" data-icon="video">Video</button>
 <button data-kind="storage" data-icon="disk">Penyimpanan</button>
+<button id="backupNav" data-kind="backup" data-icon="sync" hidden>Backup<span class="wideLabel"> Otomatis</span></button>
 </nav>
 <div class="usage"><small id="usage">Memeriksa kapasitas…</small><progress max="100" value="0"></progress></div>
 <button id="logout" data-icon="exit">Keluar</button>
@@ -40,6 +41,93 @@
 <div class="line" data-icon="video"><span id="videos"></span><b id="videoBytes"></b></div>
 <p>Hanya data yang dapat dibaca aplikasi dalam prefiks bucket ini yang dihitung, termasuk thumbnail dan metadata.</p>
 <button id="refresh" data-icon="refresh">Periksa koneksi</button>
+</section>
+<section id="backup" hidden>
+<div class="bar"><h1>Backup Otomatis</h1><button id="backupRefresh" data-icon="refresh" aria-label="Perbarui status"></button></div>
+<p>Cadangkan foto dari iPhone saat pengisi daya terhubung dengan Pintasan Apple (Shortcuts).</p>
+<div class="backupSummary">
+  <span data-icon="sync" class="syncIcon"></span>
+  <div><small>File terakhir dari Pintasan</small><strong id="backupLast">Memeriksa…</strong><small id="backupTime"></small></div>
+</div>
+<div class="backupRow"><h2>Hubungkan iPhone</h2><span id="deviceStatus"></span></div>
+<div class="copyRow"><div><small>URL API</small><code id="backupUrl"></code></div>
+  <button data-icon="copy" id="copyUrl">Salin URL</button>
+</div>
+<div class="copyRow"><div><small>Token khusus unggah</small><span id="tokenHint">Belum diperiksa</span></div>
+  <button data-icon="copy" id="copyToken" disabled>Salin token</button>
+</div>
+<div class="backupActions">
+  <button class="primary" id="createToken" disabled>Buat token</button>
+  <button id="testBackup" data-icon="check" disabled>Tes koneksi</button>
+  <button class="danger" id="revokeToken" disabled>Cabut</button>
+</div>
+<p role="status" id="backupResult"></p>
+<p class="note">Token hanya untuk mengunggah. Jangan bagikan Pintasan yang berisi token. Cabut token jika iPhone hilang atau Pintasan dibagikan.</p>
+<h2>Panduan di iPhone</h2>
+<p class="note">Buka halaman ini di Safari. Nama tindakan bisa berbeda sesuai bahasa iPhone. Uji satu foto kecil terlebih dahulu.</p>
+<details open>
+  <summary><span>1</span> Siapkan satu foto uji</summary>
+  <ol>
+    <li>Tekan <b>Buat token</b>, lalu <b>Tes koneksi</b>. Ini menguji token dan bucket. Izin iPhone diuji pada langkah 3.</li>
+    <li>Buka <b>Pintasan → +</b>. Beri nama <b>Backup MyCloud</b>.</li>
+    <li>Tambahkan <b>Find Photos</b> (Cari Foto). Atur <b>Media Type is Image</b>, urutan terbaru dahulu, lalu aktifkan <b>Limit</b> sebanyak 1. Gunakan satu foto kecil di bawah 4 MB.</li>
+    <li>Tambahkan <b>Repeat with Each</b> (Ulangi dengan Setiap) untuk hasil foto. Letakkan semua tindakan langkah 2 sebelum <b>End Repeat</b>.</li>
+  </ol>
+</details>
+<details>
+  <summary><span>2</span> Kirim foto ke MyCloud</summary>
+  <ol>
+    <li>Tambahkan <b>Resize Image</b> untuk <b>Repeat Item</b> dengan lebar 320 piksel dan tinggi otomatis. Tambahkan <b>Convert Image</b> dari hasil itu ke JPEG. Ini hanya untuk thumbnail.</li>
+    <li>Gunakan <b>Format Date</b> pada properti <b>Date Taken</b> dari <b>Repeat Item</b>. Pilih <b>Custom</b> dan masukkan <code>yyyy-MM-dd HH:mm:ss</code>.</li>
+    <li>Tambahkan <b>Get Contents of URL</b>. Tempel URL dari <b>Salin URL</b>. Buka opsi dan pilih metode <b>POST</b>.</li>
+    <li>Di <b>Headers</b>, tambahkan kunci <code>Authorization</code>. Tekan <b>Salin token</b> di halaman ini dan tempel seluruh nilainya. Awalan <code>Bearer </code> sudah disertakan.</li>
+    <li>Pilih <b>Request Body → Form</b>. Tambahkan kolom berikut dan gunakan variabel Pintasan untuk nilainya. Jangan mengatur Content-Type sendiri.</li>
+  </ol>
+  <dl>
+    <dt>file · File</dt><dd>Repeat Item asli, bukan JPEG hasil konversi</dd>
+    <dt>thumbnail · File</dt><dd>Hasil Convert Image</dd>
+    <dt>date · Text</dt><dd>Hasil Format Date</dd>
+    <dt>name · Text</dt><dd>Nama file dari Repeat Item</dd>
+  </dl>
+  <p>Kolom wajib hanya <code>file</code>. Tanpa thumbnail, galeri menampilkan ikon. Tanpa tanggal, MyCloud memakai waktu unggah UTC. Kolom opsional <code>width</code> dan <code>height</code> menerima angka piksel.</p>
+</details>
+<details>
+  <summary><span>3</span> Periksa hasil dan pilih koleksi</summary>
+  <ol>
+    <li>Setelah permintaan, gunakan <b>Get Dictionary Value</b> untuk kunci <code>state</code>. Jika hasil berbeda dari <code>done</code> dan juga berbeda dari <code>duplicate</code>, tampilkan pesan kesalahan dan hentikan Pintasan. Saat tes gunakan <b>Show Result</b> untuk melihat respons.</li>
+    <li>Jalankan manual saat iPhone terbuka. Izinkan akses Foto dan pengiriman ke domain MyCloud milikmu. Periksa file terakhir dengan tombol segarkan di atas. Buka dan unduh foto dari galeri untuk memeriksa kualitasnya.</li>
+    <li><code>done</code> berarti tersimpan dan terverifikasi. <code>duplicate</code> berarti sudah ada. Jalankan dua kali untuk menguji deteksi duplikat. Hapus <b>Show Result</b> setelah tes agar tidak menunggu interaksi.</li>
+    <li>Untuk koleksi lama, pindahkan filter <b>Find Photos</b> ke album atau rentang tanggal kecil. Nonaktifkan Limit dan kerjakan bertahap. Unggah file besar lewat tombol <b>Unggah</b> di galeri.</li>
+    <li>Untuk rutinitas harian, pilih <b>Date Taken is in the last 2 days</b>. Foto yang sama akan dikirim lagi tetapi tidak disimpan dua kali. Jika melewatkan beberapa hari, perlebar rentang. Foto lama yang baru diimpor bisa terlewat.</li>
+    <li>Agar unggahan biasa tidak terhenti karena file besar, gunakan <b>Get Details of Files → File Size</b> pada Repeat Item. Jalankan tindakan kirim hanya jika ukurannya di bawah 4 MB. Catat file yang dilewati untuk diunggah lewat web.</li>
+  </ol>
+</details>
+<details>
+  <summary><span>4</span> Jalankan saat mengisi daya</summary>
+  <ol>
+    <li>Setelah <b>End Repeat</b>, tambahkan <b>Show Notification</b> dengan pesan “Pintasan selesai. Cek status di MyCloud.”</li>
+    <li>Buka <b>Automation → + → Charger → Is Connected</b>. Pilih <b>Run Immediately</b> atau matikan permintaan konfirmasi jika tersedia.</li>
+    <li>Pilih <b>Backup MyCloud</b> atau tambahkan <b>Run Shortcut</b> dan pilih Pintasan tadi. Simpan lalu uji dengan memasang pengisi daya.</li>
+  </ol>
+  <p>Pemicu berjalan setiap kali charger tersambung. iOS dapat menghentikan tugas panjang saat layar terkunci. Waktu di atas mencatat satu file, bukan keberhasilan seluruh galeri. MyCloud tidak menghapus foto iPhone.</p>
+</details>
+<details>
+  <summary><span>+</span> Video dan file lebih besar</summary>
+  <p>Untuk video kecil, duplikasi Pintasan, pilih <b>Media Type is Video</b>, hapus Resize Image, Convert Image dan kolom thumbnail. Untuk file di atas 4 MiB, cara termudah adalah unggah lewat galeri web.</p>
+  <p><b>Mode potongan opsional hingga 18 MiB.</b> Gunakan pada file tunggal dahulu. Pemrosesan Base64 memerlukan memori tambahan di iPhone.</p>
+  <ol>
+    <li>Simpan <b>Repeat Item</b> asli sebagai variabel <b>Asli</b>. Ambil nama lengkap beserta ekstensi. Gunakan <b>Generate Hash</b> pada file Asli dengan SHA-256 dan simpan sebagai <b>Hash</b>.</li>
+    <li>Gunakan <b>Base64 Encode</b> pada file Asli dengan <b>Line Breaks → None</b>. Tambahkan <b>Match Text</b> dengan pola <code>.{1,2097152}</code>. Simpan hasil sebagai <b>Bagian</b>. Hitung jumlah item dengan <b>Count</b>.</li>
+    <li>Di dalam loop file, tambahkan <b>Repeat with Each</b> pada Bagian. Pindahkan permintaan POST ke loop ini. Pertahankan header, nama, tanggal, serta thumbnail jika tersedia. Hapus kolom <code>file</code> dan tambahkan empat kolom Form bertipe Text berikut.</li>
+  </ol>
+  <dl>
+    <dt>data</dt><dd>Repeat Item dari loop Bagian</dd>
+    <dt>part</dt><dd>Repeat Index dari loop Bagian, dimulai dari 1</dd>
+    <dt>count</dt><dd>Hasil Count untuk seluruh Bagian</dd>
+    <dt>sha256</dt><dd>Variabel Hash dari file Asli</dd>
+  </dl>
+  <p>Kirim berurutan. <code>partial</code> berarti masih ada bagian berikutnya. Periksa <code>done</code> atau <code>duplicate</code> hanya setelah bagian terakhir. Jika gagal, kirim ulang seluruh file. Gunakan web untuk file di atas 18 MiB atau jika Pintasan mengubah format file. Untuk Live Photos, ekspor lalu cadangkan foto dan video pendamping secara terpisah.</p>
+</details>
 </section>
 <input type="file" multiple accept="image/*,video/*,.heic,.heif,.mov,.mkv" hidden id="picker">
 <button class="primary" id="upload" data-icon="plus">Unggah</button>

@@ -7,7 +7,7 @@ const partSize=CHUNK*2
 const jobKey=id=>'pending/'+id+'.json'
 const halfKey=id=>'pending/'+id+'.part'
 const progress=j=>({id:j.row.id,offset:j.offset,state:'uploading',verified:j.verified})
-function matches(data,ext){
+export function matches(data,ext){
   const ascii=data.toString('latin1',0,32)
   const magic=data.toString('hex',0,12)
   switch(ext){
@@ -28,7 +28,7 @@ export async function start(s,input,limit){
   const done=await s.json(meta(id))
   if(done){
     const head=await s.head(original(validate(done)))
-    if(head && done.size===size && Number(head.headers.get('content-length'))===size && await s.head(thumb(id)))
+    if(head && done.size===size && Number(head.headers.get('content-length'))===size && (done.preview===false || await s.head(thumb(id))))
       return {id,state:'duplicate',offset:size}
     if(head)fail(409,'Data cadangan lama tidak lengkap. Periksa bucket sebelum melanjutkan.')
   }

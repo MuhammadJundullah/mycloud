@@ -58,7 +58,7 @@ function mock(){
   let cookie=''
   async function api(path,method='GET',data,headers={}) {
     const req=new Request('https://example.netlify.app/api/'+path,{method,
-      body:Buffer.isBuffer(data)?data:JSON.stringify(data),
+      body:Buffer.isBuffer(data)||data instanceof FormData?data:JSON.stringify(data),
       headers:{cookie,'x-mycloud':'1',...headers}})
     // New runtime instance for every request.
     const res=await makeHandler(env,bucket(env,transport))(req)
@@ -177,4 +177,96 @@ test('Netlify paths are distinct and login is rate limited',async()=>{
   assert.equal(login.config.path,'/api/login')
   assert.equal(login.config.rateLimit.windowLimit,6)
   for(const path of ['gallery','status','uploads','media/*','uploads/*','logout','session'])assert.ok(cloud.config.path.includes('/api/'+path))
+})
+
+async function pairPhone(){
+  const context=mock()
+  const {api,login}=context
+  await login()
+  assert.equal((await api('backup/token','POST',undefined,{'x-mycloud':''})).status,403)
+  assert.equal((await api('backup/token','POST')).status,200)
+  const {token}=await (await api('backup/copy','POST')).json()
+  const headers={authorization:'Bearer '+token,cookie:'','x-mycloud':''}
+  return {...context,headers}
+}
+
+test('Shortcuts token is scoped, revocable and never returned in status',async()=>{
+  const {api,headers,data}=await pairPhone()
+  assert.equal((await api('backup/test','POST')).status,401)
+  assert.equal((await api('backup/test','POST',undefined,headers)).status,200)
+  assert.equal(data.size,1)
+  const status=await (await api('backup/status')).json()
+  assert.equal(status.last,null)
+  assert.equal(status.active,true)
+  assert.equal(status.token,undefined)
+  assert.equal((await api('backup/token','POST',undefined,{cookie:''})).status,401)
+  for(const path of ['gallery','backup/status','media/abc/download'])
+    assert.equal((await api(path,'GET',undefined,headers)).status,401)
+  assert.equal((await api('backup/copy','POST',undefined,{...headers,'x-mycloud':'1'})).status,401)
+  await api('backup/token','POST')
+  assert.equal((await api('backup/test','POST',undefined,headers)).status,401)
+  const {token}=await (await api('backup/copy','POST')).json()
+  headers.authorization='Bearer '+token
+  assert.equal((await api('backup/test','POST',undefined,headers)).status,200)
+  await api('backup/token','DELETE')
+  assert.equal((await api('backup/test','POST',undefined,headers)).status,401)
+  assert.equal((await api('backup/copy','POST')).status,409)
+})
+
+test('Shortcuts form verifies bytes, persists status, prevents duplicates across clients',async()=>{
+  const {api,headers,data,begin}=await pairPhone()
+  const body=new FormData()
+  body.set('file',new Blob([jpeg]),'IMG_0001.jpg')
+  body.set('thumbnail',new Blob([jpeg]),'preview.jpg')
+  body.set('date','2026-10-03 10:00:00')
+  const upload=()=>api('backup','POST',body,headers)
+  assert.equal((await (await upload()).json()).state,'done')
+  assert.deepEqual(data.get('media/photos/2026/10/'+hash(jpeg)+'.jpg'),jpeg)
+  assert.equal((await (await upload()).json()).state,'duplicate')
+  assert.equal((await (await begin(jpeg)).json()).state,'duplicate')
+  const status=await (await api('backup/status')).json()
+  assert.equal(status.last.state,'duplicate')
+  assert.equal(status.last.name,'IMG_0001.jpg')
+  const list=await (await api('gallery')).json()
+  assert.equal(list.total,1)
+  assert.equal(list.items[0].date,'2026-10-03T10:00:00')
+})
+
+test('Shortcuts rejects unsupported, oversized, malformed and corrupted data',async()=>{
+  const {api,headers,corrupt}=await pairPhone()
+  const body=new FormData()
+  const send=()=>api('backup','POST',body,headers)
+  body.set('file',new Blob(['<script>']),'bad.jpg')
+  assert.equal((await send()).status,422)
+  body.set('file',new Blob([Buffer.alloc(4*1024**2+1)]),'large.jpg')
+  assert.equal((await send()).status,413)
+  body.set('file',new Blob([jpeg]),'photo.jpg')
+  body.set('name','../unsafe.jpg')
+  assert.equal((await send()).status,422)
+  body.delete('name')
+  corrupt()
+  assert.equal((await send()).status,502)
+  assert.equal((await (await api('backup/status')).json()).last,null)
+})
+
+test('Shortcuts split mode reassembles a video and cleans staged chunks',async()=>{
+  const {api,headers,data,begin}=await pairPhone()
+  const bytes=Buffer.alloc(5*1024**2,42)
+  bytes.write('ftypqt  ',4)
+  const form=new FormData()
+  const parts=bytes.toString('base64').match(/.{1,2097152}/g)
+  form.set('sha256',hash(bytes))
+  form.set('count',String(parts.length))
+  form.set('name','IMG_11.mov')
+  for(const [i,part] of parts.entries()){
+    form.set('data',part)
+    form.set('part',String(i+1))
+    const result=await (await api('backup','POST',form,headers)).json()
+    assert.equal(result.state,i===parts.length-1?'done':'partial')
+  }
+  assert.ok(![...data.keys()].some(key=>key.startsWith('media/pending')))
+  const gallery=await (await api('gallery')).json()
+  assert.equal(gallery.video.size,bytes.length)
+  assert.equal(gallery.items[0].preview,false)
+  assert.equal((await (await begin(bytes)).json()).state,'duplicate')
 })

@@ -2,6 +2,8 @@
 const onNetlify=document.documentElement.dataset.netlifyApp==='true'
 const $ = id => document.getElementById(id)
 const paths = {
+  sync:'M7 18H6a5 5 0 0 1-1-10 7 7 0 0 1 13 1 4.5 4.5 0 0 1 0 9h-1 M12 21V10m-4 4 4-4 4 4',
+  copy:'M8 8h12v13H8z M4 16V3h12',
   grid:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
   photo:'M3 4h18v16H3z M3 16l6-6 5 5 3-3 4 4 M16 8h.2',
   video:'M2 6h14v12H2z M16 10l6-4v12l-6-4',
@@ -81,6 +83,93 @@ function galleryApp(){
     try{await api('status');$('status').textContent='S3 terhubung'}
     catch(e){$('status').textContent='S3 tidak terhubung · '+e.message}
   }
+  if(onNetlify){
+    $('backupNav').hidden=false
+    const endpoint=location.origin+'/api/backup'
+    $('backupUrl').textContent=endpoint
+    const when=value=>new Date(value).toLocaleString('id-ID',{dateStyle:'medium',timeStyle:'short'})
+    let active=false,busy=false,loaded=false
+    function report(value,error=false){
+      $('backupResult').classList.toggle('error',error)
+      $('backupResult').textContent=value
+    }
+    function controls(){
+      for(const name of ['copyToken','testBackup','revokeToken'])$(name).disabled=busy||!active
+      $('createToken').disabled=busy||!loaded
+      $('backupRefresh').disabled=busy
+    }
+    async function perform(fn){
+      if(busy)return
+      busy=true
+      controls()
+      report('Memproses…')
+      try{await fn()}
+      catch(e){
+        if(!loaded){
+          $('deviceStatus').textContent='Tidak tersedia'
+          $('tokenHint').textContent='Perbarui status untuk mencoba lagi'
+          $('backupLast').textContent='Status belum tersedia'
+          $('backupTime').textContent=''
+        }
+        report(e.message,true)
+      }
+      finally{busy=false;controls()}
+    }
+    async function refresh(){
+      loaded=false
+      active=false
+      $('deviceStatus').textContent='Memeriksa…'
+      const info=await api('backup/status')
+      loaded=true
+      active=info.active
+      $('deviceStatus').textContent=active?'Token aktif':'Belum aktif'
+      $('tokenHint').textContent=active?'Dibuat '+when(info.created):'Buat token sebelum menyalin'
+      $('createToken').textContent=active?'Ganti token':'Buat token'
+      $('backupLast').textContent=info.last?.name||'Belum ada backup'
+      $('backupTime').textContent=info.last?when(info.last.at)+' · '+bytes(info.last.size)+' · '+
+        (info.last.state==='duplicate'?'Sudah tersimpan':'Terverifikasi'):'Jalankan Pintasan untuk mengirim file pertama.'
+      report('')
+    }
+    $('backupRefresh').onclick=()=>perform(refresh)
+    $('createToken').onclick=()=>{
+      if(active && !confirm('Token lama akan berhenti berfungsi. Ganti token sekarang?'))return
+      perform(async()=>{
+        await api('backup/token','POST')
+        await refresh()
+        report('Token siap. Salin dan tempel ke header Authorization di Pintasan.')
+      })
+    }
+    $('revokeToken').onclick=()=>{
+      if(!confirm('Hentikan akses Pintasan? Foto yang sudah tersimpan tetap aman.'))return
+      perform(async()=>{
+        await api('backup/token','DELETE')
+        await refresh()
+        report('Akses Pintasan sudah dicabut.')
+      })
+    }
+    $('copyUrl').onclick=async()=>{
+      try{await navigator.clipboard.writeText(endpoint);report('URL disalin.')}
+      catch{report('Tekan lama URL di atas untuk menyalin.',true)}
+    }
+    async function authorization(){
+      return 'Bearer '+(await api('backup/copy','POST')).token
+    }
+    $('copyToken').onclick=()=>perform(async()=>{
+      // Safari requires clipboard.write during the original tap, before awaiting fetch.
+      if(!window.ClipboardItem || !navigator.clipboard?.write)
+        throw new Error('Buka halaman HTTPS di Safari terbaru untuk menyalin token.')
+      const text=authorization().then(value=>new Blob([value],{type:'text/plain'}))
+      await navigator.clipboard.write([new ClipboardItem({'text/plain':text})])
+      report('Token beserta awalan Bearer disalin. Tempel di kolom Authorization.')
+    })
+    $('testBackup').onclick=()=>perform(async()=>{
+      const res=await fetch(endpoint+'/test',{method:'POST',credentials:'omit',
+        headers:{Authorization:await authorization()}})
+      const result=await res.json()
+      if(!res.ok||!result.ok)throw new Error(result.detail||'Tes koneksi gagal.')
+      report('Token valid. Tes tulis, baca, daftar, dan hapus file uji di bucket berhasil.')
+    })
+  }
   function render(item,index){
     const day=item.date.slice(0,10)
     let grid=$(day)
@@ -96,9 +185,15 @@ function galleryApp(){
     tile.title=img.alt=item.name
     tile.dataset.uid=item.id
     img.loading='lazy'
-    img.src=url(item,'thumb')
-    tile.append(img)
-    if(item.kind==='video')tile.append(icon('play'))
+    if(item.preview===false){
+      tile.append(icon(item.kind==='video'?'video':'photo'))
+      tile.classList.add('noPreview')
+      tile.setAttribute('aria-label',item.name)
+    }else{
+      img.src=url(item,'thumb')
+      tile.append(img)
+    }
+    if(item.kind==='video' && item.preview!==false)tile.append(icon('play'))
     tile.onclick=()=>{
       if(!selecting)return show(index)
       if(selected.has(item.id))selected.delete(item.id)
@@ -167,8 +262,16 @@ function galleryApp(){
     document.querySelector('nav .active').classList.remove('active')
     btn.classList.add('active')
     const dashboard=btn.dataset.kind==='storage'
-    $('gallery').hidden=$('search').parentElement.hidden=dashboard
+    const backup=btn.dataset.kind==='backup'
+    $('gallery').hidden=$('search').parentElement.hidden=dashboard||backup
     $('dashboard').hidden=!dashboard
+    $('backup').hidden=!backup
+    $('upload').hidden=backup
+    if(backup){
+      scrollTo(0,0)
+      $('backupRefresh').click()
+      return
+    }
     if(dashboard)status()
     else{kind=btn.dataset.kind;$('title').textContent=btn.textContent}
     scrollTo(0,0)
@@ -203,13 +306,13 @@ function galleryApp(){
     $('zoom').hidden=video
     $('fallback').hidden=true
     stage.className=''
-    if(video){media.controls=true;media.playsInline=true;media.poster=url(item,'thumb')}
+    if(video){media.controls=true;media.playsInline=true;if(item.preview!==false)media.poster=url(item,'thumb')}
     media.onerror=()=>{
       media.onerror=null
       $('fallback').hidden=false
-      if(!video)media.src=url(item,'thumb')
+      if(!video && item.preview!==false)media.src=url(item,'thumb')
     }
-    if(['heic','heif'].includes(item.ext) && !CSS.supports('-webkit-touch-callout','none')){
+    if(item.preview!==false && ['heic','heif'].includes(item.ext) && !CSS.supports('-webkit-touch-callout','none')){
       media.src=url(item,'thumb')
       $('fallback').hidden=false
     }else media.src=url(item,'view')
@@ -321,7 +424,8 @@ function galleryApp(){
       update()
       pump()
       if(!running){
-        if(!viewer.open)load(true,true)
+        if(!$('backup').hidden)$('backupRefresh').click()
+        else if(!viewer.open)load(true,true)
         else viewer.addEventListener('close',()=>load(true,true),{once:true})
         const failed=jobs.filter(item=>!item.done).length
         toast(failed?failed+' file gagal. Buka antrean untuk mencoba lagi.':'Semua file sudah dicadangkan.')

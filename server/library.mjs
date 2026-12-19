@@ -1,4 +1,4 @@
-import {fail} from './s3.mjs'
+import {fail} from './gateway.mjs'
 
 export const formats = {
   jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',gif:'image/gif',webp:'image/webp',
@@ -19,7 +19,7 @@ export function validate(row) {
     || !Number.isSafeInteger(size) || size<1
     || ![width,height].every(x=>Number.isInteger(x) && x>=0 && x<=100000))
     fail(422,'Nama, format atau informasi media tidak valid.')
-  return {id,name,date,size,width,height,ext,kind:formats[ext].split('/')[0]==='video'?'video':'photo'}
+  return {id,name,date,size,width,height,ext,...(row.preview===false?{preview:false}:{}),kind:formats[ext].split('/')[0]==='video'?'video':'photo'}
 }
 
 export async function lookup(s,id) {
@@ -85,24 +85,39 @@ export async function media(s,req,id,mode) {
     invalidate()
     return Response.json({ok:true})
   }
-  const range=req.headers.get('range')
   const size=row.size
   const headers={'accept-ranges':'bytes','content-type':formats[row.ext]}
-  const options={headers:{},redirect:mode==='view'||size>16*1024**2}
-  if(range) {
-    const parts=/^bytes=(\d*)-(\d*)$/.exec(range)
-    const start=parts?.[1]?Number(parts[1]):Math.max(0,size-Number(parts?.[2]))
-    const end=parts?.[1] && parts[2]?Math.min(size-1,Number(parts[2])):size-1
-    if(!parts || start>end || !Number.isSafeInteger(start)) return new Response(null,{status:416,headers:{'content-range':'bytes */'+size}})
-    options.headers.range='bytes='+start+'-'+end
+  if(mode==='download'){
+    const name=encodeURIComponent(row.name).replaceAll("'","%27")
+    headers['content-disposition']="attachment; filename*=UTF-8''"+name
   }
-  const r=await s.get(original(row),options)
+  const range=req.headers.get('range')
+  let start=0,end=size-1
+  if(range!==null){
+    const parts=/^bytes=(\d*)-(\d*)$/i.exec(range)
+    start=parts?.[1]?Number(parts[1]):Math.max(0,size-Number(parts?.[2]))
+    if(parts?.[1] && parts[2])end=Math.min(end,Number(parts[2]))
+    if(!parts || start>end || !Number.isSafeInteger(start))
+      return new Response(null,{status:416,headers:{'content-range':'bytes */'+size}})
+    headers['content-range']='bytes '+start+'-'+end+'/'+size
+  }
+  headers['content-length']=String(end-start+1)
+  const status=range===null?200:206
+  if(req.method==='HEAD')return new Response(null,{status,headers})
+
+  // The Edge function can forward the upstream stream without buffering it.
+  // Cancel if the player seeks or closes, not after an arbitrary download duration.
+  const r=await s.get(original(row),{
+    headers:range===null?{}:{range:'bytes='+start+'-'+end},
+    signal:req.signal,redirect:mode==='view'
+  })
   if(r.status===302)return r
-  if(Number(r.headers.get('content-length')||size)>16*1024**2) {
+  const length=r.headers.get('content-length')
+  const validRange=r.status===206 && r.headers.get('content-range')==='bytes '+start+'-'+end+'/'+size
+  const fullBody=r.status===200 && start===0 && end===size-1
+  if((!validRange && !fullBody) || (length!==null && Number(length)!==end-start+1)){
     await r.body?.cancel()
-    fail(502,'CDN tidak menyediakan tautan unduhan untuk file besar.')
+    fail(502,'Rentang atau ukuran file dari penyimpanan tidak sesuai.')
   }
-  if(mode==='download') headers['content-disposition']="attachment; filename*=UTF-8''"+encodeURIComponent(row.name).replaceAll("'","%27")
-  for(const key of ['content-range','content-length']) if(r.headers.has(key)) headers[key]=r.headers.get(key)
-  return new Response(r.body,{status:r.status,headers})
+  return new Response(r.body,{status,headers})
 }
