@@ -376,6 +376,21 @@ test('oldest first: resume without resending duplicates and stop at page boundar
   assert.ok(data.has('media/photos/2001/01/'+id+'.jpg'))
 })
 
+test('first iPhone check distinguishes missing index, stale batch and out-of-order photos',async()=>{
+  const {api,headers}=await pairPhone()
+  const send=body=>api('backup','POST',body,{...headers,'content-type':'application/json'})
+  const {batch}=await (await send({action:'plan',total:2,limit:21})).json()
+  const check={action:'check',batch,sha256:hash(jpeg),index:'1'}
+  for(const [change,reason] of [[{index:''},/Nomor foto/],[{index:'2'},/menunggu foto nomor 1/],
+    [{batch:''},/tidak mengirim kode/],[{batch:'other'},/Kode sesi berbeda/]]){
+    const res=await send({...check,...change})
+    assert.equal(res.status,409)
+    assert.match((await res.json()).detail,reason)
+    assert.equal((await (await api('backup/status')).json()).progress.processed,0)
+  }
+  assert.equal((await (await send({...check,batch:' '+batch+'\n'})).json()).state,'upload')
+})
+
 test('session summary counts only confirmed uploads in this batch',async()=>{
   const {api,headers}=await pairPhone()
   const send=async body=>(await api('backup','POST',body,{...headers,'content-type':'application/json'})).json()

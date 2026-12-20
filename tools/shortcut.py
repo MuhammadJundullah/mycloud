@@ -62,10 +62,15 @@ def workflow(origin):
     def notify(message):
         add('notification', WFNotificationActionTitle='MyCloud', WFNotificationActionBody=message)
 
-    def repeat(items):
+    def repeat(items, counter):
+        zero = add('number', WFNumberActionNumber=0)
+        add('setvariable', WFVariableName=counter, WFInput=ref(zero))
         group = uid()
         add('repeat.each', WFInput=ref(items), GroupingIdentifier=group, WFControlFlowMode=0)
-        return group
+        previous = dict(Type='Variable', VariableName=counter)
+        index = add('math', WFInput=ref(previous), WFMathOperation='+', WFMathOperand=1)
+        add('setvariable', WFVariableName=counter, WFInput=ref(index))
+        return group, index
 
     def encode(value):
         return add('base64encode', WFEncodeMode='Encode', WFBase64LineBreakMode='None', WFInput=ref(value))
@@ -180,9 +185,8 @@ def workflow(origin):
     last = get(plan, 'last')
     page = add('getitemfromlist', WFItemSpecifier='Items in Range', WFInput=ref(photos),
                WFItemRangeStart=ref(first), WFItemRangeEnd=ref(last))
-    outer = repeat(page)
+    outer, index = repeat(page, 'NomorFoto')
     photo = dict(Type='Variable', VariableName='Repeat Item')
-    index = dict(Type='Variable', VariableName='Repeat Index')
     name = add('getitemname', WFInput=ref(photo))
     taken = dict(photo, Aggrandizements=[dict(Type='WFPropertyVariableAggrandizement',
                                                PropertyName='Date Taken')])
@@ -202,9 +206,10 @@ def workflow(origin):
     jpg = add('image.convert', WFInput=ref(small), WFImageFormat='JPEG',
               WFImageCompressionQuality=0.7, WFImagePreserveMetadata=False)
     preview = encode(jpg)
-    inner = repeat(parts)
-    response = request(data=dict(Type='Variable', VariableName='Repeat Item 2'),
-                       part=dict(Type='Variable', VariableName='Repeat Index 2'), count=count,
+    inner, part = repeat(parts, 'NomorBagian')
+    chunk = add('getitemfromlist', WFItemSpecifier='Item At Index',
+                WFInput=ref(parts), WFItemIndex=ref(part))
+    response = request(data=chunk, part=part, count=count,
                        name=name, date=date, sha256=digest, preview=preview, encoding='raw',
                        batch=batch, index=index)
     require(response, '^(partial|done|duplicate)$', 'B3 • Pengiriman gagal. Lihat status di MyCloud.')

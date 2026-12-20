@@ -51,8 +51,13 @@ export async function queue(s,nonce,input){
     return {state,first,last,batch}
   }
 
+  const batch=typeof input.batch==='string'?input.batch.trim():''
+  if(!current)fail(409,'Antrean belum tersedia. Jalankan ulang Pintasan.')
+  if(!batch)fail(409,'Pintasan tidak mengirim kode sesi. Pasang versi terbaru dan pilih Ganti.')
+  if(current.batch!==batch)
+    fail(409,'Kode sesi berbeda. Hentikan Pintasan lain dan jalankan satu kali saja.')
   if(input.action==='finish'){
-    if(!current?.baseline || current.batch!==input.batch || current.first>current.last)
+    if(!current.baseline || current.first>current.last)
       fail(409,'Sesi tidak aktif. Jalankan kembali Pintasan.')
     const count=current.processed-current.first+1
     if(current.processed!==current.last)
@@ -63,10 +68,13 @@ export async function queue(s,nonce,input){
     const uploaded=count-duplicates-skipped
     return {state:'complete',summary:uploaded+' foto baru tersimpan · '+duplicates+' sudah ada · '+skipped+' dilewati.'}
   }
-  const index=Number(input.index)
-  if(!current || current.batch!==input.batch || !Number.isInteger(index) || index<1 ||
-     current.first+index-1!==current.processed+1 || current.processed>=current.last)
-    fail(409,'Sesi berubah. Jalankan kembali Pintasan untuk melanjutkan.')
+  if(current.processed>=current.last)fail(409,'Sesi ini sudah selesai. Mulai sesi berikutnya.')
+  const expected=current.processed-current.first+2
+  const index=typeof input.index==='string'?Number(input.index.trim()):input.index
+  if(!Number.isSafeInteger(index) || index<1 || index>pageSize)
+    fail(409,'Nomor foto tidak valid. Server menunggu nomor '+expected+'. Perbarui Pintasan dan pilih Ganti.')
+  if(index!==expected)
+    fail(409,'Server menunggu foto nomor '+expected+' dalam sesi ini, tetapi menerima nomor '+index+'. Jalankan ulang Pintasan.')
   async function advance(state){
     const next={...current,processed:current.processed+1}
     if(state==='duplicate')next.duplicates++

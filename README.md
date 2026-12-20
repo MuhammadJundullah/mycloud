@@ -62,6 +62,7 @@ Catat angka terakhir atau kode galat, lalu segarkan halaman **Backup** untuk mel
 - **2/4 atau A3** — Periksa koneksi iPhone ke MyCloud dan izin akses jaringan. Jika akses sudah dicabut, hubungkan ulang.
 - **3/4 atau A4** — Periksa izin Foto dan pastikan foto terlama dapat dibuka di iPhone.
 - **B1–B4** — Lihat pesan di halaman **Backup** untuk mengetahui apakah proses berhenti saat membuat antrean, memeriksa duplikat, mengirim data, atau mencatat foto besar.
+- **B2 dengan HTTP 409** — Jika nomor foto tidak valid, pasang Pintasan terbaru dan pilih **Ganti**. Jika kode sesi berbeda, tunggu hingga otomasi berhenti sebelum menjalankan backup manual. Jika nomor foto tidak berurutan, jalankan kembali sekali. Server melanjutkan dari posisi terakhir yang dikonfirmasi.
 - **B5** — Server belum mengonfirmasi seluruh sesi. Segarkan halaman **Backup** dan jalankan kembali untuk melanjutkan dari foto pertama yang belum diproses.
 
 Setelah server mengonfirmasi sesi, notifikasi menampilkan jumlah foto baru yang tersimpan, duplikat, dan foto yang dilewati dalam sesi itu. Jika hanya muncul “Sesi selesai”, unduh ulang Pintasan dan pilih **Ganti**. Pastikan otomasi menjalankan **Backup MyCloud** jika ada beberapa salinan.
