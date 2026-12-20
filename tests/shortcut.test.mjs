@@ -22,9 +22,11 @@ test('Shortcuts checks input, match results and missing credentials without empt
     101, 100,           // invalid begin response
     100, 101, 100,      // diagnostic branch and no photo
     101, 100, 100,      // invalid plan and caught up
+    101, 100,           // no encoded photo data
     0,                  // count < 13
     101, 100, 100,      // invalid preflight and upload requested
     101, 100,           // invalid upload response
+    101, 100,           // confirm photo before continuing
     101, 100,           // invalid skip response
     101, 100,           // server must confirm the entire batch
   ])
@@ -43,18 +45,22 @@ test('Shortcuts checks input, match results and missing credentials without empt
   const page=byAction('getitemfromlist')[0]
   assert.match(page.textContent,/WFInput/)
   assert.ok(page.textContent.includes(output(byAction('filter.photos')[1])))
-  assert.ok(byAction('repeat.each')[0].textContent.includes(output(page)))
-  assert.doesNotMatch(source,/Repeat Index|Repeat Item 2/)
-  const [photo,part]=byAction('math')
-  assert.match(photo.textContent,/NomorFoto/)
-  assert.match(part.textContent,/NomorBagian/)
-  const chunk=byAction('getitemfromlist')[1]
+  const positions=byAction('getvalueforkey').find(node=>node.textContent.includes('positions'))
+  assert.ok(byAction('repeat.each')[0].textContent.includes(output(positions)))
+  assert.doesNotMatch(source,/NomorFoto|NomorBagian|Repeat Item 2/)
+  const photoIndex=byAction('gettext').find(node=>node.textContent.includes('Repeat Item'))
+  const part=byAction('gettext').find(node=>node.textContent.includes('Repeat Index'))
+  const [,photo,chunk]=byAction('getitemfromlist')
+  assert.ok(photo.textContent.includes(output(page)))
+  assert.ok(photo.textContent.includes(output(photoIndex)))
   assert.ok(chunk.textContent.includes(output(part)))
   const requests=byAction('downloadurl').filter(node=>node.textContent.includes('sha256'))
-  assert.equal(requests.length,2)
-  for(const request of requests)assert.ok(request.textContent.includes(output(photo)))
+  assert.equal(requests.length,3)
+  for(const request of requests)assert.ok(request.textContent.includes(output(photoIndex)))
   assert.ok(requests[1].textContent.includes(output(part)))
   assert.ok(requests[1].textContent.includes(output(chunk)))
+  assert.ok(actions.indexOf('confirm')>actions.lastIndexOf('is.workflow.actions.repeat.count'))
+  assert.ok(actions.indexOf('confirm')<actions.lastIndexOf('is.workflow.actions.repeat.each'))
   assert.ok(actions.indexOf('finish')>actions.lastIndexOf('is.workflow.actions.repeat.each'))
   assert.ok(actions.includes('summary'))
   assert.equal((source.match(/<key>WFContentItemLimitEnabled<\/key>\s*<true\/>/g)||[]).length,2)

@@ -178,7 +178,7 @@ function galleryApp(){
       }
       const labels={request:'Membaca permintaan',begin:'Memeriksa akses',plan:'Membuat antrean',
         check:'Memeriksa duplikat',oversize:'Mencatat foto besar',receive:'Menerima foto',
-        store:'Menyimpan foto',progress:'Menyimpan progres',finish:'Memeriksa hasil sesi'}
+        store:'Menyimpan foto',progress:'Menyimpan progres',confirm:'Memverifikasi foto',finish:'Memeriksa hasil sesi'}
       el.classList.toggle('error',!!event.status)
       $('phoneStep').textContent=event.status?(labels[event.stage]||'Backup')+' · HTTP '+event.status:'Aktivitas Pintasan'
       $('phoneMessage').textContent=event.detail||steps[event.stage]||

@@ -47,8 +47,9 @@ export async function queue(s,nonce,input){
     const batch=randomBytes(16).toString('hex')
     const state=first>last?'caughtup':'ready'
     const baseline={duplicates:row.duplicates,skipped:row.skipped}
-    await save({...row,total,first,last,batch,baseline,more:more||undefined},state)
-    return {state,first,last,batch}
+    await save({...row,total,first,last,batch,baseline,confirmedId:undefined,more:more||undefined},state)
+    const positions=Array.from({length:last-first+1},(_,i)=>i+1)
+    return {state,first,last,batch,positions}
   }
 
   const batch=typeof input.batch==='string'?input.batch.trim():''
@@ -68,15 +69,21 @@ export async function queue(s,nonce,input){
     const uploaded=count-duplicates-skipped
     return {state:'complete',summary:uploaded+' foto baru tersimpan · '+duplicates+' sudah ada · '+skipped+' dilewati.'}
   }
-  if(current.processed>=current.last)fail(409,'Sesi ini sudah selesai. Mulai sesi berikutnya.')
   const expected=current.processed-current.first+2
   const index=typeof input.index==='string'?Number(input.index.trim()):input.index
   if(!Number.isSafeInteger(index) || index<1 || index>pageSize)
     fail(409,'Nomor foto tidak valid. Server menunggu nomor '+expected+'. Perbarui Pintasan dan pilih Ganti.')
+  const id=String(input.sha256||'').toLowerCase()
+  if(input.action==='confirm'){
+    if(index!==expected-1 || !uidPattern.test(id) || current.confirmedId!==id)
+      fail(409,'Foto nomor '+index+' belum terverifikasi. Jalankan ulang untuk melanjutkan dari posisi terakhir.')
+    return {state:'confirmed'}
+  }
+  if(current.processed>=current.last)fail(409,'Sesi ini sudah selesai. Mulai sesi berikutnya.')
   if(index!==expected)
     fail(409,'Server menunggu foto nomor '+expected+' dalam sesi ini, tetapi menerima nomor '+index+'. Jalankan ulang Pintasan.')
   async function advance(state){
-    const next={...current,processed:current.processed+1}
+    const next={...current,processed:current.processed+1,confirmedId:state==='skipped'?undefined:id}
     if(state==='duplicate')next.duplicates++
     if(state==='skipped'){
       next.skipped++
@@ -89,7 +96,6 @@ export async function queue(s,nonce,input){
     if(!Number.isSafeInteger(Number(input.count))||Number(input.count)<=12)fail(422,'Ukuran tidak sesuai.')
     return advance('skipped')
   }
-  const id=String(input.sha256||'').toLowerCase()
   if(!uidPattern.test(id))fail(422,'SHA-256 tidak valid.')
   if(input.action==='check'){
     const stored=await s.json(meta(id))

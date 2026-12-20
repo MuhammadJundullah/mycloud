@@ -62,16 +62,6 @@ def workflow(origin):
     def notify(message):
         add('notification', WFNotificationActionTitle='MyCloud', WFNotificationActionBody=message)
 
-    def repeat(items, counter):
-        zero = add('number', WFNumberActionNumber=0)
-        add('setvariable', WFVariableName=counter, WFInput=ref(zero))
-        group = uid()
-        add('repeat.each', WFInput=ref(items), GroupingIdentifier=group, WFControlFlowMode=0)
-        previous = dict(Type='Variable', VariableName=counter)
-        index = add('math', WFInput=ref(previous), WFMathOperation='+', WFMathOperand=1)
-        add('setvariable', WFVariableName=counter, WFInput=ref(index))
-        return group, index
-
     def encode(value):
         return add('base64encode', WFEncodeMode='Encode', WFBase64LineBreakMode='None', WFInput=ref(value))
 
@@ -185,8 +175,12 @@ def workflow(origin):
     last = get(plan, 'last')
     page = add('getitemfromlist', WFItemSpecifier='Items in Range', WFInput=ref(photos),
                WFItemRangeStart=ref(first), WFItemRangeEnd=ref(last))
-    outer, index = repeat(page, 'NomorFoto')
-    photo = dict(Type='Variable', VariableName='Repeat Item')
+    positions = get(plan, 'positions')
+    outer = uid()
+    add('repeat.each', WFInput=ref(positions), GroupingIdentifier=outer, WFControlFlowMode=0)
+    index = add('gettext', WFTextActionText=text(dict(Type='Variable', VariableName='Repeat Item')))
+    photo = add('getitemfromlist', WFItemSpecifier='Item At Index',
+                WFInput=ref(page), WFItemIndex=ref(index))
     name = add('getitemname', WFInput=ref(photo))
     taken = dict(photo, Aggrandizements=[dict(Type='WFPropertyVariableAggrandizement',
                                                PropertyName='Date Taken')])
@@ -195,6 +189,9 @@ def workflow(origin):
     data = encode(photo)
     parts = match(data, '.{1,2097152}')
     count = add('count', WFCountType='Items', Input=ref(parts))
+    empty = condition(match(count, '^[1-9][0-9]*$'), NO_VALUE)
+    stop('B6 • Data foto kosong. Buka foto di Foto dan pastikan file asli tersedia.')
+    end(empty)
     fits = condition(count, LESS_THAN, WFNumberValue=13)
     # Hash the exact bytes represented by the chunks, including EXIF.
     raw = add('base64encode', WFEncodeMode='Decode', WFInput=ref(data))
@@ -206,14 +203,18 @@ def workflow(origin):
     jpg = add('image.convert', WFInput=ref(small), WFImageFormat='JPEG',
               WFImageCompressionQuality=0.7, WFImagePreserveMetadata=False)
     preview = encode(jpg)
-    inner, part = repeat(parts, 'NomorBagian')
+    inner = uid()
+    add('repeat.count', WFRepeatCount=ref(count), GroupingIdentifier=inner, WFControlFlowMode=0)
+    part = add('gettext', WFTextActionText=text(dict(Type='Variable', VariableName='Repeat Index')))
     chunk = add('getitemfromlist', WFItemSpecifier='Item At Index',
                 WFInput=ref(parts), WFItemIndex=ref(part))
     response = request(data=chunk, part=part, count=count,
                        name=name, date=date, sha256=digest, preview=preview, encoding='raw',
                        batch=batch, index=index)
     require(response, '^(partial|done|duplicate)$', 'B3 • Pengiriman gagal. Lihat status di MyCloud.')
-    end(inner, 'repeat.each')
+    end(inner, 'repeat.count')
+    confirmed = request(action='confirm', batch=batch, index=index, sha256=digest)
+    require(confirmed, '^confirmed$', 'B7 • Foto belum terverifikasi. Periksa aktivitas di MyCloud.')
     end(needed)
     add('conditional', GroupingIdentifier=fits, WFControlFlowMode=1)
     skipped = request(action='oversize', batch=batch, index=index, name=name, count=count)

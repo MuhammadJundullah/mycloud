@@ -391,6 +391,27 @@ test('first iPhone check distinguishes missing index, stale batch and out-of-ord
   assert.equal((await (await send({...check,batch:' '+batch+'\n'})).json()).state,'upload')
 })
 
+test('iPhone uses server positions and cannot confirm or skip an unfinished first photo',async()=>{
+  const {api,headers}=await pairPhone()
+  const send=async body=>(await api('backup','POST',body,{...headers,'content-type':'application/json'})).json()
+  const {batch,positions}=await send({action:'plan',total:2,limit:21})
+  assert.deepEqual(positions,[1,2])
+  const file={batch,index:String(positions[0]),sha256:hash(jpeg)}
+  const confirm={...file,action:'confirm'}
+  assert.equal((await send({...file,action:'check'})).state,'upload')
+  assert.equal((await send(confirm)).state,'error')
+  assert.equal((await send({...file,index:'2',action:'check'})).state,'error')
+  assert.equal((await send({...file,name:'first.jpg',encoding:'raw',data:jpeg.toString('base64'),part:'1',count:'1'})).state,'done')
+  assert.equal((await send({...confirm,sha256:hash('other')})).state,'error')
+  assert.equal((await send(confirm)).state,'confirmed')
+  const resumed=await send({action:'plan',total:2,limit:22})
+  assert.equal(resumed.first,2)
+  assert.deepEqual(resumed.positions,[1])
+  assert.equal((await send(confirm)).state,'error')
+  assert.equal((await send({...file,batch:resumed.batch,action:'check'})).state,'duplicate')
+  assert.deepEqual((await send({action:'plan',total:2,limit:23})).positions,[])
+})
+
 test('session summary counts only confirmed uploads in this batch',async()=>{
   const {api,headers}=await pairPhone()
   const send=async body=>(await api('backup','POST',body,{...headers,'content-type':'application/json'})).json()

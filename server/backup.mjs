@@ -205,7 +205,7 @@ async function processBackup(s,nonce,req,limit,trace){
     let input
     try{input=await req.json()}catch{fail(400,'Data Pintasan tidak valid.')}
     if(input?.action || input?.batch || input?.encoding==='raw'){
-      trace.stage=['begin','plan','check','oversize','finish'].includes(input.action)?input.action:'receive'
+      trace.stage=['begin','plan','check','oversize','confirm','finish'].includes(input.action)?input.action:'receive'
       const step=await queue(s,nonce,input)
       if(step.state)return step
       advance=step.advance
