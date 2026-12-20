@@ -64,7 +64,7 @@ Catat angka terakhir atau kode galat, lalu segarkan halaman **Backup** untuk mel
 - **B1–B4** — Lihat pesan di halaman **Backup** untuk mengetahui apakah proses berhenti saat membuat antrean, memeriksa duplikat, mengirim data, atau mencatat foto besar.
 - **B2 dengan HTTP 409** — Jika nomor foto tidak valid, pasang Pintasan terbaru dan pilih **Ganti**. Jika kode sesi berbeda, tunggu hingga otomasi berhenti sebelum menjalankan backup manual. Jika nomor foto tidak berurutan, jalankan kembali sekali. Server melanjutkan dari posisi terakhir yang dikonfirmasi.
 - **B5** — Server belum mengonfirmasi seluruh sesi. Segarkan halaman **Backup** dan jalankan kembali untuk melanjutkan dari foto pertama yang belum diproses.
-- **B6** — Pintasan tidak mendapatkan data foto. Buka foto di aplikasi Foto dan pastikan file asli dapat dibaca.
+- **B6** — Perbarui Pintasan dan pilih **Ganti**. Versi lama bisa gagal membagi data foto besar meski foto dapat dibuka. **B6a** berarti proses Base64 tidak menghasilkan data. **B6b** berarti data sudah terbaca tetapi gagal dibagi untuk dikirim. Keduanya menghentikan sesi tanpa melewati foto tersebut.
 - **B7** — Server belum mengonfirmasi foto yang baru dikirim. Periksa aktivitas di MyCloud sebelum menjalankan kembali. Versi ini memakai daftar nomor foto dari server. Deploy server dan Pintasan bersama, lalu pilih **Ganti** di iPhone.
 
 Setelah server mengonfirmasi sesi, notifikasi menampilkan jumlah foto baru yang tersimpan, duplikat, dan foto yang dilewati dalam sesi itu. Jika hanya muncul “Sesi selesai”, unduh ulang Pintasan dan pilih **Ganti**. Pastikan otomasi menjalankan **Backup MyCloud** jika ada beberapa salinan.

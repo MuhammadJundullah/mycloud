@@ -187,10 +187,15 @@ def workflow(origin):
     date = add('format.date', WFDate=ref(taken), WFDateFormatStyle='Custom',
                WFDateFormat='yyyy-MM-dd HH:mm:ss', WFTimeFormatStyle='None')
     data = encode(photo)
-    parts = match(data, '.{1,2097152}')
+    missing_data = condition(data, NO_VALUE)
+    stop('B6a • Pintasan tidak memperoleh data saat mengubah foto ke Base64.')
+    end(missing_data)
+    # Foundation can return zero matches for a large greedy bounded repeat.
+    # Consume exact 2 MiB blocks, then take the remainder in a single match.
+    parts = match(data, '.{2097152}|.+')
     count = add('count', WFCountType='Items', Input=ref(parts))
     empty = condition(match(count, '^[1-9][0-9]*$'), NO_VALUE)
-    stop('B6 • Data foto kosong. Buka foto di Foto dan pastikan file asli tersedia.')
+    stop('B6b • Data foto terbaca, tetapi Pintasan gagal membaginya untuk diunggah.')
     end(empty)
     fits = condition(count, LESS_THAN, WFNumberValue=13)
     # Hash the exact bytes represented by the chunks, including EXIF.

@@ -256,7 +256,7 @@ test('Shortcuts split mode reassembles a video and cleans staged chunks',async()
   const bytes=Buffer.alloc(5*1024**2,42)
   bytes.write('ftypqt  ',4)
   const form=new FormData()
-  const parts=bytes.toString('base64').match(/.{1,2097152}/g)
+  const parts=bytes.toString('base64').match(/.{2097152}|.+/g)
   form.set('sha256',hash(bytes))
   form.set('count',String(parts.length))
   form.set('name','IMG_11.mov')
@@ -321,7 +321,7 @@ test('installed Shortcut uploads JSON chunks, checks integrity and deduplicates'
   const authorization=await (await api('backup/claim','POST',Buffer.from(code),guest)).text()
   const photo=Buffer.concat([jpeg,Buffer.alloc(2*1024**2)])
   const encoded=photo.toString('base64')
-  const parts=encoded.match(/.{1,2097152}/g)
+  const parts=encoded.match(/.{2097152}|.+/g)
   const payload={date:'2026-10-03 10:00:00',name:'IMG_77.jpg',sha256:hash(encoded).toUpperCase(),
     preview:jpeg.toString('base64'),count:String(parts.length),encoding:'base64'}
   const send=async i=>api('backup','POST',{...payload,data:parts[i],part:String(i+1)},

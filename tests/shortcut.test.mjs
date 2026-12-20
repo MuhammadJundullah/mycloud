@@ -23,6 +23,7 @@ test('Shortcuts checks input, match results and missing credentials without empt
     100, 101, 100,      // diagnostic branch and no photo
     101, 100, 100,      // invalid plan and caught up
     101, 100,           // no encoded photo data
+    101, 100,           // no chunks
     0,                  // count < 13
     101, 100, 100,      // invalid preflight and upload requested
     101, 100,           // invalid upload response
