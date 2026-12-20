@@ -34,17 +34,40 @@ window.addEventListener('pageshow',e=>{if(e.persisted) location.reload()})
 async function api(url,method='GET',data){
   const res=await fetch('/api/'+url,{method,headers:{'X-MyCloud':'1','Content-Type':'application/json'},body:JSON.stringify(data)})
   if(res.status===401 && url!=='login' && url!=='session') location.replace('/')
-  if(res.status===429)throw new Error('Terlalu banyak permintaan. Coba lagi sebentar.')
+  if(res.status===429)throw Object.assign(new Error('Terlalu banyak percobaan. Coba lagi sebentar.'),
+    {retryAfter:Number(res.headers.get('Retry-After'))||60})
   const result=await res.json().catch(()=>{throw new Error('API mengembalikan HTTP '+res.status+'. Periksa konfigurasi deployment.')})
   if(!res.ok) throw Object.assign(new Error(typeof result.detail==='string'?result.detail:'Periksa format dan ukuran file.'),{status:res.status})
   return result
 }
 if($('login')){
   if(onNetlify)api('session').then(r=>{if(r.signedIn)location.replace('/gallery/')}).catch(()=>{})
+  const submit=$('login').querySelector('button'), message=document.querySelector('output')
+  function countdown(seconds){
+    const until=Date.now()+seconds*1000
+    const tick=()=>{
+      const left=Math.ceil((until-Date.now())/1000)
+      if(left<=0){
+        message.textContent='Silakan coba masuk kembali.'
+        submit.disabled=false
+        return
+      }
+      const minutes=Math.floor(left/60)
+      message.textContent='Coba lagi dalam '+(minutes?minutes+' menit ':'')+left%60+' detik.'
+      setTimeout(tick,1000)
+    }
+    tick()
+  }
   $('login').onsubmit=async e=>{
     e.preventDefault()
+    if(submit.disabled)return
+    submit.disabled=true
+    message.textContent=''
     try{await api('login','POST',Object.fromEntries(new FormData(e.target)));location.replace(onNetlify?'/gallery/':'/')}
-    catch(err){document.querySelector('output').textContent=err.message}
+    catch(err){
+      if(err.retryAfter)countdown(err.retryAfter)
+      else{submit.disabled=false;message.textContent=err.message}
+    }
   }
 }else galleryApp()
 
@@ -68,6 +91,34 @@ function galleryApp(){
   }
   $('logout').onclick=$('mobileExit').onclick=logout
   document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('dialog').close())
+  let events=[]
+  function renderLog(){
+    const filter=$('loginFilter').value
+    const visible=events.filter(e=>filter==='all'||(filter==='success')===(e.result==='success'))
+    const labels={success:'Berhasil',failed:'Gagal',locked:'Jeda dimulai',blocked:'Diblokir'}
+    $('loginLog').replaceChildren()
+    $('logStatus').textContent=visible.length?'':'Belum ada aktivitas yang sesuai.'
+    for(const event of visible){
+      const row=document.createElement('li'),state=document.createElement('strong')
+      const time=document.createElement('time'),device=document.createElement('small')
+      state.textContent=labels[event.result]+(event.result==='locked'?' · '+Math.ceil(event.wait/60)+' menit':'')
+      state.className=event.result==='success'?'ok':'danger'
+      time.textContent=new Date(event.at).toLocaleString('id-ID',{dateStyle:'medium',timeStyle:'medium'})
+      device.textContent=event.device+' · '+(event.ip==='unknown'?'IP tidak tersedia':event.ip)
+      row.append(state,time,device)
+      $('loginLog').append(row)
+    }
+  }
+  $('loginFilter').onchange=renderLog
+  $('refreshLog').onclick=async()=>{
+    $('refreshLog').disabled=$('loginFilter').disabled=true
+    $('logStatus').textContent='Memuat riwayat login…'
+    $('loginLog').replaceChildren()
+    try{events=(await api('login-history')).events;renderLog()}
+    catch(error){events=[];$('logStatus').textContent=error.message}
+    finally{$('refreshLog').disabled=$('loginFilter').disabled=false}
+  }
+  $('security').ontoggle=()=>{if($('security').open)$('refreshLog').click()}
   function stats(r){
     const percent=r.used/r.limit*100
     $('usage').textContent=$('capacity').textContent=bytes(r.used)+' dari '+bytes(r.limit)

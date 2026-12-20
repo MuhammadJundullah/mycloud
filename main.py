@@ -1,5 +1,6 @@
 import asyncio
 import hmac
+import math
 import re
 import secrets
 import tempfile
@@ -42,7 +43,9 @@ app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None
 static = c.ROOT / "static"
 app.mount("/static", StaticFiles(directory=static))
 sessions = {}
-attempts = deque()
+attempts = {}
+login_events = deque(maxlen=100)
+delays = (60, 1200, 3600, 21600, 86400)
 guard = threading.Lock()
 jobs = {}
 worker = ThreadPoolExecutor(max_workers=1)
@@ -96,13 +99,42 @@ def login(data: Credentials, request: Request, response: Response):
     local = request.url.hostname in ("localhost", "127.0.0.1", "::1")
     now = time.time()
     with guard:
-        while attempts and attempts[0] < now - 60:
-            attempts.popleft()
-        if len(attempts) >= 6:
-            raise HTTPException(429, "Tunggu satu menit sebelum mencoba lagi.")
-        if not (secrets.compare_digest(data.username.encode(), c.username.encode()) &
-                secrets.compare_digest(data.password.encode(), c.password.encode())):
-            attempts.append(now)
+        ip = request.client.host if request.client else "unknown"
+        agent = request.headers.get("user-agent", "")[:512]
+        platform = re.search(r"iPhone|iPad|Android|Windows|Macintosh|Linux", agent)
+        device = platform[0] if platform else "Perangkat tidak dikenal"
+        for pattern, name in [("Edg", "Edge"), ("Firefox|FxiOS", "Firefox"), ("Chrome|CriOS", "Chrome"), ("Safari", "Safari")]:
+            if re.search(pattern, agent):
+                device += " · " + name
+                break
+        for address in list(attempts):
+            if now - attempts[address]["last"] >= 86400:
+                del attempts[address]
+        row = attempts.get(ip, {"failed": 0, "until": 0})
+        blocked = row["until"] > now
+        valid = not blocked and (secrets.compare_digest(data.username.encode(), c.username.encode()) &
+                                 secrets.compare_digest(data.password.encode(), c.password.encode()))
+        if valid:
+            attempts.pop(ip, None)
+        elif not blocked:
+            row["failed"] += 1
+            row.update(last=now, logged=False)
+            if row["failed"] % 3 == 0:
+                row["until"] = now + delays[min(row["failed"] // 3 - 1, len(delays) - 1)]
+            if ip not in attempts and len(attempts) >= 2048:
+                oldest = next((key for key, val in attempts.items() if val["until"] <= now), None)
+                if oldest is None:
+                    raise HTTPException(503, "Terlalu banyak percobaan masuk. Coba lagi nanti.")
+                del attempts[oldest]
+            attempts[ip] = row
+        wait = max(0, math.ceil(row["until"] - now))
+        result = "success" if valid else "blocked" if blocked else "locked" if wait else "failed"
+        if not blocked or not row.get("logged"):
+            row["logged"] = blocked
+            login_events.appendleft(dict(at=int(now*1000), ip=ip, device=device, result=result, wait=wait))
+        if wait:
+            raise HTTPException(429, "Terlalu banyak percobaan masuk.", headers={"Retry-After": str(wait)})
+        if not valid:
             raise HTTPException(401, "Nama pengguna atau kata sandi salah.")
         token = hmac.digest(c.session.encode(), secrets.token_bytes(32), "sha256").hex()
         for old in list(sessions):
@@ -112,6 +144,12 @@ def login(data: Credentials, request: Request, response: Response):
     response.set_cookie("cloud", token, httponly=True, secure=not local or request.url.scheme == "https",
                         samesite="strict", max_age=86400)
     return {"ok": True}
+
+
+@app.get("/api/login-history")
+def login_history():
+    with guard:
+        return {"events": list(login_events)}
 
 
 @app.post("/api/logout")

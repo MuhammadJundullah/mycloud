@@ -36,6 +36,15 @@ Untuk menguji rute lengkap di komputer dengan Netlify CLI, gunakan `npx netlify 
 - Cookie HttpOnly Secure SameSite Strict ditandatangani dan berlaku 24 jam. Logout menghapus cookie pada perangkat. Ganti SESSION_SECRET dan deploy ulang untuk membatalkan semua sesi apabila cookie bocor. Netlify membatasi login hingga enam permintaan per menit per IP dan domain.
 - Indeks galeri bersumber dari metadata per file. Cache di memori berlaku 30 detik dan metadata/gallery-cache.json mempercepat inisialisasi instans berikutnya. Gunakan Periksa koneksi untuk memuat ulang daftar. Impor awal koleksi besar dapat membutuhkan beberapa kali Coba lagi.
 
+## Riwayat dan pembatasan login
+
+Setelah masuk, buka **Penyimpanan → Riwayat login**. Filter aktivitas berdasarkan hasil atau tekan **Segarkan**. Daftar menampilkan 100 aktivitas terbaru sejak fitur diaktifkan, dengan waktu lokal, IP dan perkiraan perangkat serta browser. Informasi perangkat berasal dari browser dan bisa keliru. Aplikasi tidak mencatat kata sandi, nama pengguna yang dicoba, token, atau isi cookie.
+
+- Setiap tiga kegagalan dari IP yang sama memicu jeda berturut-turut selama 1 menit, 20 menit, 1 jam, 6 jam, lalu maksimal 24 jam. Login berhasil atau 24 jam tanpa kegagalan baru mereset hitungan IP tersebut. Percobaan selama jeda dirangkum menjadi satu catatan dan tidak memperpanjang jeda.
+- Perangkat dengan IP publik yang sama berbagi batas. IP berbeda punya hitungan terpisah. Batas ini tidak menghentikan semua percobaan dari banyak alamat sekaligus. Sesi yang sudah aktif tetap bisa melihat log. Maksimal 2.048 IP dipantau sekaligus.
+- Netlify menggunakan IP dari konteks Functions. Permintaan yang ditolak oleh pembatas Netlify sebelum mencapai aplikasi tidak masuk riwayat. Status dan riwayat disimpan di bucket privat dalam `metadata/security/login.json`. Jika status tidak bisa dibaca atau perubahan tidak bisa disimpan, login baru ditolak sementara. Sediakan akses baca dan tulis sebelum deploy.
+- FastAPI satu worker menyimpan riwayat dan batas di memori hingga restart. Jika memakai reverse proxy, pastikan IP klien diteruskan hanya oleh proxy tepercaya.
+
 ## Backup Otomatis dari iPhone (Netlify)
 
 ### Persiapan sekali oleh pemilik situs

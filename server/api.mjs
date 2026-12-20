@@ -4,7 +4,8 @@ import {gallery,media} from './library.mjs'
 import {claimBackup,manageBackup,deviceBackup,checkToken} from './backup.mjs'
 import {start,upload} from './uploads.mjs'
 
-import {safeEqual,sessionKey,auth,privateHandler} from './session.mjs'
+import {checkLogin,loginHistory} from './login.mjs'
+import {sessionKey,auth,privateHandler} from './session.mjs'
 
 function cookie(value,seconds){
   return Response.json({ok:true},{headers:{'set-cookie':'__Host-cloud='+value+'; Max-Age='+seconds+'; Path=/; HttpOnly; Secure; SameSite=Strict'}})
@@ -14,7 +15,7 @@ async function json(req){
 }
 
 export function makeHandler(env,storage) {
-  async function route(req){
+  async function route(req,context){
     const {pathname:path,searchParams:params,origin}=new URL(req.url)
     const method=req.method
     const limit=Number(env.STORAGE_LIMIT_GB||100)*1e9
@@ -33,9 +34,9 @@ export function makeHandler(env,storage) {
     const key=sessionKey(env)
     if(path==='/api/login' && method==='POST'){
       const data=await json(req)
-      if(typeof data?.username!=='string' || typeof data.password!=='string' ||
-        !(safeEqual(data.username,env.APP_USERNAME) & safeEqual(data.password,env.APP_PASSWORD)))
-        fail(401,'Nama pengguna atau kata sandi salah.')
+      storage??=bucket(env)
+      const denied=await checkLogin(storage,env,data,context,req)
+      if(denied)return denied
       const value=(Date.now()+86400000)+'.'+randomBytes(16).toString('hex')
       return cookie(value+'.'+mac(key,value).toString('hex'),86400)
     }
@@ -44,6 +45,7 @@ export function makeHandler(env,storage) {
     if(!signedIn)fail(401,'Silakan masuk kembali.')
     if(path==='/api/logout' && method==='POST')return cookie('',0)
     storage??=bucket(env)
+    if(path==='/api/login-history' && method==='GET')return Response.json(await loginHistory(storage))
     if(path.startsWith('/api/backup/'))return Response.json(await manageBackup(storage,key,path,method))
     if(path==='/api/status' && method==='GET'){
       await storage.list(true)

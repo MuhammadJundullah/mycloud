@@ -58,12 +58,12 @@ function mock(){
     return new Response(value,{headers:{'content-length':value.length}})
   }
   let cookie=''
-  async function api(path,method='GET',data,headers={}) {
+  async function api(path,method='GET',data,headers={},ip='192.0.2.1') {
     const req=new Request('https://example.netlify.app/api/'+path,{method,
       body:Buffer.isBuffer(data)||data instanceof FormData?data:JSON.stringify(data),
       headers:{cookie,'x-mycloud':'1',...headers}})
     // New runtime instance for every request.
-    const res=await makeHandler(env,bucket(env,transport))(req)
+    const res=await makeHandler(env,bucket(env,transport))(req,{ip})
     if(res.headers.has('set-cookie'))cookie=res.headers.get('set-cookie').split(';')[0]
     return res
   }
@@ -125,7 +125,7 @@ for(const size of [256,CHUNK+40,CHUNK*6+42]){
     assert.equal((await api(media+'/view','GET',undefined,{range:'bytes=8-2'})).status,416)
     assert.equal((await api(media+'/thumb')).headers.get('content-type'),'image/jpeg')
     assert.equal((await api(media,'DELETE')).status,200)
-    assert.equal(data.size,0)
+    assert.deepEqual([...data.keys()],['media/metadata/security/login.json'])
   })
 }
 
@@ -196,7 +196,7 @@ test('Shortcuts token is scoped, revocable and never returned in status',async()
   const {api,headers,data}=await pairPhone()
   assert.equal((await api('backup/test','POST')).status,401)
   assert.equal((await api('backup/test','POST',undefined,headers)).status,200)
-  assert.equal(data.size,1)
+  assert.equal(data.size,2)
   const status=await (await api('backup/status')).json()
   assert.equal(status.last,null)
   assert.equal(status.active,true)
@@ -466,4 +466,40 @@ test('iPhone diagnostics, partial uploads and failed attempts do not advance or 
     assert.equal((await send({action:'plan',total})).status,200)
     assert.equal((await status()).progress.total,3628)
   }
+})
+
+test('login history is private, persists across handlers and reports progressive IP locks',async t=>{
+  let now=Date.now()
+  t.mock.method(Date,'now',()=>now)
+  const {api,data}=mock()
+  const bad={username:'private-user',password:'never-log-me'}
+  const attempt=(body,ip)=>api('login','POST',body,{'x-forwarded-for':String(Math.random())},ip)
+  assert.equal((await api('login-history')).status,401)
+  for(const minutes of [1,20,60,360,1440]){
+    for(let i=0;i<2;i++)assert.equal((await attempt(bad)).status,401)
+    const lock=await attempt(bad)
+    assert.equal(lock.status,429)
+    assert.equal(lock.headers.get('retry-after'),String(minutes*60))
+    now+=1000
+    const blocked=await attempt(creds)
+    assert.equal(blocked.status,429)
+    assert.equal(blocked.headers.get('retry-after'),String(minutes*60-1))
+    assert.equal((await attempt(creds,'192.0.2.2')).status,200)
+    now+=minutes*60000-1000
+  }
+  assert.equal((await attempt(creds)).status,200)
+  const log=await (await api('login-history')).json()
+  assert.deepEqual(log.events.slice(0,5).map(e=>e.result),['success','success','blocked','locked','failed'])
+  assert.equal(log.events[0].ip,'192.0.2.1')
+  assert.doesNotMatch(data.get('media/metadata/security/login.json').toString(),/private-user|never-log-me|alice|__Host-cloud/)
+  assert.equal((await attempt(bad)).status,401)
+  assert.equal((await attempt(bad)).status,401)
+  assert.equal((await attempt(creds)).status,200)
+})
+
+test('three simultaneous failures trigger a single lock',async()=>{
+  const {api,login}=mock()
+  const results=await Promise.all([1,2,3].map(()=>api('login','POST',{...creds,password:'incorrect'})))
+  assert.deepEqual(results.map(r=>r.status).sort(),[401,401,429])
+  assert.equal((await login()).status,429)
 })

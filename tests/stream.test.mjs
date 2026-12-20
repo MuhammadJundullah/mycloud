@@ -17,7 +17,7 @@ for(const blocks of [25,70,100])test(`Netlify Edge streams ${blocks} MiB without
   const old=globalThis.Netlify
   globalThis.Netlify={env:{get:k=>env[k]}}
   t.after(()=>{globalThis.Netlify=old})
-  const login=await makeHandler(env)(new Request(url+'login',{method:'POST',headers:{'x-mycloud':'1'},
+  const login=await makeHandler(env,{head:async()=>null,json:async()=>null,save:async()=>{}})(new Request(url+'login',{method:'POST',headers:{'x-mycloud':'1'},
     body:JSON.stringify({username:env.APP_USERNAME,password:env.APP_PASSWORD})}))
   const cookie=login.headers.get('set-cookie').split(';')[0]
   const file=url+'media/'+id+'/'

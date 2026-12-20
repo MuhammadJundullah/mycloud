@@ -15,9 +15,9 @@ export function auth(req,key){
 }
 
 export function privateHandler(route){
-  return async req=>{
+  return async (req,context)=>{
     try {
-      const response=await route(req)
+      const response=await route(req,context)
       for(const [k,v] of Object.entries(secureHeaders))response.headers.set(k,v)
       return response
     }catch(e){

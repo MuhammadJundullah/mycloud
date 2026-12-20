@@ -158,3 +158,12 @@ nav button{padding:6px 2px;font-size:clamp(9px,2.8vw,11px)}
 #phoneLog p{font-size:14px;margin:3px 0}
 #phoneLog.error strong{color:#ffa4a4}
 #backup #testShortcut{margin-bottom:10px}
+
+#security{margin-top:28px;border-top:1px solid var(--line);padding-top:18px}
+#security summary{cursor:pointer;font-weight:600;font-size:17px}
+#security .bar{justify-content:space-between;flex-wrap:wrap}
+#loginLog{list-style:none;padding:0;margin:0}
+#loginLog li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px;padding:14px 0;border-bottom:1px solid var(--line)}
+#loginLog .ok{color:#65d6ad}
+#loginLog time{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+#loginLog small{width:100%;overflow-wrap:anywhere}

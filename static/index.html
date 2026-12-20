@@ -41,6 +41,14 @@
 <div class="line" data-icon="video"><span id="videos"></span><b id="videoBytes"></b></div>
 <p>Hanya data yang dapat dibaca aplikasi dalam prefiks bucket ini yang dihitung, termasuk thumbnail dan metadata.</p>
 <button id="refresh" data-icon="refresh">Periksa koneksi</button>
+<details id="security">
+<summary>Riwayat login</summary>
+<p>100 aktivitas terbaru · Waktu lokal perangkat Anda. Percobaan selama satu masa blokir dirangkum.</p>
+<div class="bar"><select id="loginFilter" aria-label="Filter riwayat login"><option value="all">Semua aktivitas</option><option value="success">Berhasil</option><option value="failed">Gagal dan diblokir</option></select>
+<button id="refreshLog" data-icon="refresh">Segarkan</button></div>
+<p id="logStatus" role="status"></p>
+<ol id="loginLog"></ol>
+</details>
 </section>
 <section id="backup" hidden>
 <div class="bar"><h1>Backup Otomatis</h1><button id="backupRefresh" data-icon="refresh" aria-label="Perbarui status"></button></div>

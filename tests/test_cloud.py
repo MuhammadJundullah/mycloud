@@ -61,6 +61,7 @@ class Tests(unittest.TestCase):
             self.addCleanup(mock.stop)
         storage.items, storage.sizes, storage.expires = {}, {}, 0
         main.attempts.clear()
+        main.login_events.clear()
         self.api = TestClient(main.app, base_url="https://localhost", headers={"X-MyCloud": "1"})
         self.addCleanup(self.api.close)
         self.creds = {"username": "saya", "password": "test"}
@@ -103,6 +104,22 @@ class Tests(unittest.TestCase):
         for _ in range(6):
             self.api.post("/api/login", json=dict(self.creds, password="no"))
         self.assertEqual(self.api.post("/api/login", json=self.creds).status_code, 429)
+
+    def test_login_history(self):
+        self.assertEqual(self.api.get("/api/login-history").status_code, 401)
+        self.login()
+        now = time.time()
+        for seconds in (60, 1200, 3600):
+            with patch.object(main.time, "time", return_value=now):
+                for expected in (401, 401, 429):
+                    r = self.api.post("/api/login", json=dict(self.creds, password="secret-bad"))
+                    self.assertEqual(r.status_code, expected)
+                self.assertEqual(r.headers["retry-after"], str(seconds))
+                self.assertEqual(self.api.post("/api/login", json=self.creds).status_code, 429)
+            now += seconds
+        log = self.api.get("/api/login-history")
+        self.assertNotIn("secret-bad", log.text)
+        self.assertEqual([e["result"] for e in log.json()["events"][:3]], ["blocked", "locked", "failed"])
 
     def test_media(self):
         self.login()
