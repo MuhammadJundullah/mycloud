@@ -168,7 +168,7 @@ function galleryApp(){
       const event=info.activity||{}
       const steps={
         authorized:'Izin unggah iPhone diterima. Jika tes berhenti di 3/4, periksa akses Foto dan ketersediaan foto di iCloud.',
-        ready:'Antrean dibuat. Menunggu pemeriksaan SHA-256 dari iPhone.',
+        ready:'Antrean dibuat. Server belum menerima pemeriksaan foto pertama sesi ini. Jika Pintasan sudah selesai, pasang versi terbaru dan pilih Ganti.',
         upload:'Pemeriksaan duplikat selesai. Menunggu data foto dari iPhone.',
         partial:'Bagian '+event.part+' dari '+event.count+' diterima. Foto belum terverifikasi.',
         done:'Foto terakhir tersimpan dan terverifikasi.',
@@ -178,7 +178,7 @@ function galleryApp(){
       }
       const labels={request:'Membaca permintaan',begin:'Memeriksa akses',plan:'Membuat antrean',
         check:'Memeriksa duplikat',oversize:'Mencatat foto besar',receive:'Menerima foto',
-        store:'Menyimpan foto',progress:'Menyimpan progres'}
+        store:'Menyimpan foto',progress:'Menyimpan progres',finish:'Memeriksa hasil sesi'}
       el.classList.toggle('error',!!event.status)
       $('phoneStep').textContent=event.status?(labels[event.stage]||'Backup')+' · HTTP '+event.status:'Aktivitas Pintasan'
       $('phoneMessage').textContent=event.detail||steps[event.stage]||
@@ -365,6 +365,7 @@ function galleryApp(){
   document.querySelectorAll('nav button').forEach(btn=>btn.onclick=()=>{
     document.querySelector('nav .active').classList.remove('active')
     btn.classList.add('active')
+    const fromBackup=!$('backup').hidden
     const dashboard=btn.dataset.kind==='storage'
     const backup=btn.dataset.kind==='backup'
     $('gallery').hidden=$('search').parentElement.hidden=dashboard||backup
@@ -379,7 +380,7 @@ function galleryApp(){
     if(dashboard)status()
     else{kind=btn.dataset.kind;$('title').textContent=btn.textContent}
     scrollTo(0,0)
-    load()
+    load(true,fromBackup)
   })
   $('refresh').onclick=()=>{status();load(true,true)}
   $('sort').onchange=()=>load()

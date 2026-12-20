@@ -178,7 +178,7 @@ def workflow(origin):
     batch = get(plan, 'batch')
     first = get(plan, 'first')
     last = get(plan, 'last')
-    page = add('getitemfromlist', WFItemSpecifier='Items in Range', List=ref(photos),
+    page = add('getitemfromlist', WFItemSpecifier='Items in Range', WFInput=ref(photos),
                WFItemRangeStart=ref(first), WFItemRangeEnd=ref(last))
     outer = repeat(page)
     photo = dict(Type='Variable', VariableName='Repeat Item')
@@ -215,7 +215,11 @@ def workflow(origin):
     require(skipped, '^skipped$', 'B4 • Gagal mencatat foto besar. Lihat status di MyCloud.')
     end(fits)
     end(outer, 'repeat.each')
-    notify('Sesi selesai. Lihat progres di MyCloud atau jalankan kembali untuk melanjutkan.')
+    result = request(action='finish', batch=batch)
+    require(result, '^complete$', 'B5 • Sesi belum terverifikasi. Periksa aktivitas di MyCloud.')
+    summary = get(result, 'summary')
+    add('nothing')
+    notify(text(summary))
     return dict(WFWorkflowName='Backup MyCloud',WFWorkflowClientVersion='2605',
                 WFWorkflowMinimumClientVersion=900,WFWorkflowMinimumClientVersionString='900',
                 WFWorkflowIcon=dict(WFWorkflowIconStartColor=463140863, WFWorkflowIconGlyphNumber=59511),

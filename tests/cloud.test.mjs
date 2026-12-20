@@ -362,6 +362,8 @@ test('oldest first: resume without resending duplicates and stop at page boundar
   assert.deepEqual([tail.first,tail.last],[22,22])
   const large=await send({action:'oversize',batch:tail.batch,index:1,count:13,name:'big.heic'})
   assert.equal((await large.json()).state,'skipped')
+  assert.equal((await (await send({action:'finish',batch:tail.batch})).json()).summary,
+    '0 foto baru tersimpan · 0 sudah ada · 1 dilewati.')
   assert.deepEqual(await status(),{processed:22,total:22,duplicates:20,skipped:1,lastSkipped:'big.heic'})
   assert.equal((await plan(22)).state,'caughtup')
   assert.equal((await plan(23)).first,23)
@@ -374,6 +376,18 @@ test('oldest first: resume without resending duplicates and stop at page boundar
   assert.ok(data.has('media/photos/2001/01/'+id+'.jpg'))
 })
 
+test('session summary counts only confirmed uploads in this batch',async()=>{
+  const {api,headers}=await pairPhone()
+  const send=async body=>(await api('backup','POST',body,{...headers,'content-type':'application/json'})).json()
+  const {batch}=await send({action:'plan',total:1,limit:21})
+  const file={batch,index:1,sha256:hash(jpeg)}
+  assert.equal((await send({...file,action:'check'})).state,'upload')
+  assert.equal((await send({action:'finish',batch})).state,'error')
+  assert.equal((await send({...file,name:'foto.jpg',encoding:'raw',data:jpeg.toString('base64'),part:1,count:1})).state,'done')
+  assert.deepEqual(await send({action:'finish',batch}),
+    {state:'complete',summary:'1 foto baru tersimpan · 0 sudah ada · 0 dilewati.'})
+})
+
 test('iPhone diagnostics, partial uploads and failed attempts do not advance or expose private data',async()=>{
   const {api,headers}=await pairPhone()
   const send=input=>api('backup','POST',input,{...headers,'content-type':'application/json'})
@@ -384,12 +398,15 @@ test('iPhone diagnostics, partial uploads and failed attempts do not advance or 
   const {batch}=await (await send({action:'plan',total:'21',limit:'21'})).json()
   assert.equal((await status()).progress.more,true)
   assert.equal((await status()).activity.stage,'ready')
+  const finish=()=>send({action:'finish',batch})
+  assert.equal((await finish()).status,409)
   const payload={encoding:'raw',sha256:hash(jpeg),batch,index:1,part:1,count:1,
     date:'2026-01-02 03:04:05',name:'private.jpg',data:jpeg.toString('base64')}
   await send({action:'check',batch,index:1,sha256:payload.sha256})
   assert.equal((await status()).activity.stage,'upload')
   await send({...payload,count:2,data:'a'.repeat(2097152)})
   assert.equal((await status()).activity.stage,'partial')
+  assert.equal((await finish()).status,409)
   const error=await send({...payload,data:'bad-data'})
   assert.equal((await error.json()).state,'error')
   const failed=await status()
@@ -400,9 +417,15 @@ test('iPhone diagnostics, partial uploads and failed attempts do not advance or 
     assert.ok(!JSON.stringify(failed.activity).includes(value))
   assert.equal((await send(payload)).status,200)
   assert.equal((await status()).activity.stage,'done')
-  assert.equal((await (await send({action:'begin'})).json()).limit,22)
-  assert.equal((await send({action:'plan',total:'0',limit:'22'})).status,409)
-  assert.equal((await status()).progress.processed,1)
+  assert.equal((await finish()).status,409)
+  const next=await (await send({action:'plan',total:2,limit:22})).json()
+  await send({...payload,batch:next.batch,action:'check'})
+  assert.deepEqual(await (await send({action:'finish',batch:next.batch})).json(),
+    {state:'complete',summary:'0 foto baru tersimpan · 1 sudah ada · 0 dilewati.'})
+  assert.equal((await finish()).status,409)
+  assert.equal((await (await send({action:'begin'})).json()).limit,23)
+  assert.equal((await send({action:'plan',total:'0',limit:'23'})).status,409)
+  assert.equal((await status()).progress.processed,2)
   for(const total of ['3.628','3,628','3 628']){
     assert.equal((await send({action:'plan',total})).status,200)
     assert.equal((await status()).progress.total,3628)

@@ -26,6 +26,7 @@ test('Shortcuts checks input, match results and missing credentials without empt
     101, 100, 100,      // invalid preflight and upload requested
     101, 100,           // invalid upload response
     101, 100,           // invalid skip response
+    101, 100,           // server must confirm the entire batch
   ])
   const actions=Array.from(doc.getElementsByTagName('string'),node=>node.textContent)
   const diagnostic=actions.indexOf('^mycloud-test$')
@@ -35,5 +36,15 @@ test('Shortcuts checks input, match results and missing credentials without empt
   assert.ok(diagnostic>0 && diagnostic<begin && begin<sample && sample<normal)
   assert.ok(actions.slice(sample,normal).includes('is.workflow.actions.exit'))
   assert.ok(!actions.slice(sample,normal).includes('is.workflow.actions.downloadurl'))
+  const nodes=Array.from(doc.getElementsByTagName('dict')).filter(node=>
+    Array.from(node.childNodes).some(child=>child.textContent==='WFWorkflowActionIdentifier'))
+  const byAction=name=>nodes.filter(node=>node.textContent.includes('is.workflow.actions.'+name))
+  const output=node=>node.textContent.match(/\bUUID\s*([A-F0-9-]{36})/)[1]
+  const page=byAction('getitemfromlist')[0]
+  assert.match(page.textContent,/WFInput/)
+  assert.ok(page.textContent.includes(output(byAction('filter.photos')[1])))
+  assert.ok(byAction('repeat.each')[0].textContent.includes(output(page)))
+  assert.ok(actions.indexOf('finish')>actions.lastIndexOf('is.workflow.actions.repeat.each'))
+  assert.ok(actions.includes('summary'))
   assert.equal((source.match(/<key>WFContentItemLimitEnabled<\/key>\s*<true\/>/g)||[]).length,2)
 })

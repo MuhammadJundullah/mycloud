@@ -46,10 +46,23 @@ export async function queue(s,nonce,input){
     const first=row.processed+1,last=Math.min(total,row.processed+pageSize)
     const batch=randomBytes(16).toString('hex')
     const state=first>last?'caughtup':'ready'
-    await save({...row,total,first,last,batch,more:more||undefined},state)
+    const baseline={duplicates:row.duplicates,skipped:row.skipped}
+    await save({...row,total,first,last,batch,baseline,more:more||undefined},state)
     return {state,first,last,batch}
   }
 
+  if(input.action==='finish'){
+    if(!current?.baseline || current.batch!==input.batch || current.first>current.last)
+      fail(409,'Sesi tidak aktif. Jalankan kembali Pintasan.')
+    const count=current.processed-current.first+1
+    if(current.processed!==current.last)
+      fail(409,count===0?'iPhone belum menyelesaikan satu foto pun. Periksa pilihan foto di Pintasan.':
+        'Baru '+count+' foto diperiksa dalam sesi ini. Jalankan kembali Pintasan.')
+    const duplicates=current.duplicates-current.baseline.duplicates
+    const skipped=current.skipped-current.baseline.skipped
+    const uploaded=count-duplicates-skipped
+    return {state:'complete',summary:uploaded+' foto baru tersimpan · '+duplicates+' sudah ada · '+skipped+' dilewati.'}
+  }
   const index=Number(input.index)
   if(!current || current.batch!==input.batch || !Number.isInteger(index) || index<1 ||
      current.first+index-1!==current.processed+1 || current.processed>=current.last)
